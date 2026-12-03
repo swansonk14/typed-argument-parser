@@ -144,11 +144,8 @@ class Tap(ArgumentParser):
         # Set explicit bool
         explicit_bool = self._explicit_bool
 
-        # Get variable name
-        variable = get_argument_name(*name_or_flags)
-
-        if self._underscores_to_dashes:
-            variable = variable.replace("-", "_")
+        # Match the class variable the same way as add_argument does when buffering flags.
+        variable = get_argument_name(*name_or_flags).replace("-", "_")
 
         # Get default if not specified
         default_value = kwargs.get("default", getattr(self, variable, _NO_DEFAULT))
@@ -227,14 +224,16 @@ class Tap(ArgumentParser):
 
                 # First check whether it is a literal type or a boxed literal type
                 if is_literal_type(var_type):
-                    var_type, kwargs["choices"] = get_literals(var_type, variable)
+                    var_type, choices = get_literals(var_type, variable)
+                    kwargs.setdefault("choices", choices)
 
                 elif (
                     get_origin(var_type) in (List, list, Set, set)
                     and len(get_args(var_type)) > 0
                     and is_literal_type(get_args(var_type)[0])
                 ):
-                    var_type, kwargs["choices"] = get_literals(get_args(var_type)[0], variable)
+                    var_type, choices = get_literals(get_args(var_type)[0], variable)
+                    kwargs.setdefault("choices", choices)
                     if kwargs.get("action") not in {"append", "append_const"}:
                         kwargs["nargs"] = kwargs.get("nargs", "*")
 
