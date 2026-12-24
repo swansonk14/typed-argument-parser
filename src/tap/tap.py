@@ -145,7 +145,7 @@ class Tap(ArgumentParser):
         explicit_bool = self._explicit_bool
 
         # Match the class variable the same way as add_argument does when buffering flags.
-        variable = get_argument_name(*name_or_flags).replace("-", "_")
+        variable = get_argument_name(*name_or_flags, dest=kwargs.get("dest")).replace("-", "_")
 
         # Get default if not specified
         default_value = kwargs.get("default", getattr(self, variable, _NO_DEFAULT))
@@ -316,7 +316,7 @@ class Tap(ArgumentParser):
                 "configure and including a self.add_argument call there."
             )
 
-        variable = get_argument_name(*name_or_flags).replace("-", "_")
+        variable = get_argument_name(*name_or_flags, dest=kwargs.get("dest")).replace("-", "_")
 
         # Check if this argument is marked as TapIgnore
         if self._is_ignored_argument(variable):
