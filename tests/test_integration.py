@@ -103,6 +103,22 @@ class EdgeCaseTests(TestCase):
         percent_help = next(line.strip() for line in help_text.splitlines() if line.strip().startswith("--percent "))
         self.assertEqual(percent_help, "--percent PERCENT  (int, default=100) The % chance this will break")
 
+    def test_percent_in_generated_help(self) -> None:
+        class ReportTap(Tap):
+            date_format: str = "%Y-%m-%d"
+            zoom: Literal["50%", "100%"]
+
+        help_text = " ".join(ReportTap().format_help().split())
+        self.assertIn("default=%Y-%m-%d", help_text)
+        self.assertIn("Literal['50%', '100%']", help_text)
+
+    def test_explicit_help_keeps_argparse_placeholders(self) -> None:
+        class ReportTap(Tap):
+            def configure(self) -> None:
+                self.add_argument("--limit", type=int, default=10, help="Limit: %(default)s%%")
+
+        self.assertIn("Limit: 10%", ReportTap().format_help())
+
 
 class RequiredClassVariableTests(TestCase):
     def setUp(self) -> None:
