@@ -1184,6 +1184,103 @@ class AddArgumentTests(TestCase):
         with self.assertRaises(ValueError):
             args.add_argument("--arg")
 
+    def test_explicit_choices_preserved_for_literals(self) -> None:
+        class ExplicitLiteralChoicesTap(Tap):
+            mode: Literal["a", "b", "c"] = "a"
+            level: Literal[1, 2, 3] = 1
+            opt_mode: Optional[Literal["x", "y", "z"]] = None
+            levels_list: list[Literal[1, 2, 3]] = [1]
+            tags_set: set[Literal["alpha", "beta", "gamma"]] = {"alpha"}
+            full_mode: Literal["a", "b", "c"] = "c"
+
+            def configure(self) -> None:
+                self.add_argument("--mode", choices=["a", "b"])
+                self.add_argument("--level", choices=[1, 2])
+                self.add_argument("--opt_mode", choices=["x", "y"])
+                self.add_argument("--levels_list", choices=[1, 2])
+                self.add_argument("--tags_set", choices=["alpha", "beta"])
+                self.add_argument("-m", "--full_mode")
+
+        help_text = " ".join(ExplicitLiteralChoicesTap().format_help().split())
+        self.assertIn("--mode {a,b}", help_text)
+        self.assertIn("--level {1,2}", help_text)
+        self.assertIn("--opt_mode {x,y}", help_text)
+        self.assertIn("--full_mode {a,b,c}", help_text)
+
+        args = ExplicitLiteralChoicesTap().parse_args(
+            [
+                "--mode",
+                "b",
+                "--level",
+                "2",
+                "--opt_mode",
+                "y",
+                "--levels_list",
+                "1",
+                "2",
+                "--tags_set",
+                "alpha",
+                "beta",
+                "-m",
+                "c",
+            ]
+        )
+        self.assertEqual(args.mode, "b")
+        self.assertEqual(args.level, 2)
+        self.assertEqual(args.opt_mode, "y")
+        self.assertEqual(args.levels_list, [1, 2])
+        self.assertEqual(args.tags_set, {"alpha", "beta"})
+        self.assertEqual(args.full_mode, "c")
+
+        for invalid_cli in (
+            ["--mode", "c"],
+            ["--level", "3"],
+            ["--opt_mode", "z"],
+            ["--levels_list", "1", "3"],
+            ["--tags_set", "gamma"],
+            ["--full_mode", "d"],
+        ):
+            with self.assertRaises(SystemExit):
+                ExplicitLiteralChoicesTap().parse_args(invalid_cli)
+
+    def test_explicit_choices_outside_literal_fails_without_explicit_type(self) -> None:
+        class OutOfLiteralChoicesTap(Tap):
+            x: Literal[1, 2, 3] = 1
+            s: Literal["a", "b", "c"] = "a"
+
+            def configure(self) -> None:
+                self.add_argument("--x", choices=[1, 5])
+                self.add_argument("--s", choices=["a", "e"])
+
+        self.assertEqual(OutOfLiteralChoicesTap().parse_args(["--x", "1"]).x, 1)
+        self.assertEqual(OutOfLiteralChoicesTap().parse_args(["--s", "a"]).s, "a")
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesTap().parse_args(["--x", "5"])
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesTap().parse_args(["--x", "2"])
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesTap().parse_args(["--s", "e"])
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesTap().parse_args(["--s", "b"])
+
+    def test_explicit_choices_outside_literal_succeeds_with_explicit_type(self) -> None:
+        class OutOfLiteralChoicesWithTypeTap(Tap):
+            x: Literal[1, 2, 3] = 1
+            s: Literal["a", "b", "c"] = "a"
+
+            def configure(self) -> None:
+                self.add_argument("--x", type=int, choices=[1, 5])
+                self.add_argument("--s", type=str, choices=["a", "e"])
+
+        self.assertEqual(OutOfLiteralChoicesWithTypeTap().parse_args(["--x", "1"]).x, 1)
+        self.assertEqual(OutOfLiteralChoicesWithTypeTap().parse_args(["--x", "5"]).x, 5)
+        self.assertEqual(OutOfLiteralChoicesWithTypeTap().parse_args(["--s", "a"]).s, "a")
+        self.assertEqual(OutOfLiteralChoicesWithTypeTap().parse_args(["--s", "e"]).s, "e")
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesWithTypeTap().parse_args(["--x", "2"])
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesWithTypeTap().parse_args(["--s", "b"])
+
 
 class KnownTap(Tap):
     arg_int: int = 2
@@ -1250,6 +1347,67 @@ class DashedArgumentsTests(TestCase):
 
         args = MismatchTap(underscores_to_dashes=True).parse_args("--arg-arg-arg aarg".split())
         self.assertEqual(args.arg_arg_arg, "aarg")
+
+    def test_dashed_flag_preserves_class_metadata_without_underscores_to_dashes(self) -> None:
+        class DebugOptionsTap(Tap):
+            aws_profile: str = "default"  # The AWS profile to use
+            debug_levels: list[Literal[1, 2]] = [1]  # Levels to print
+            max_retries: int  # Required retry count
+            other_arg: int = 7  # Unconfigured snake_case arg
+
+            def configure(self) -> None:
+                self.add_argument("-a", "--aws-profile")
+                self.add_argument("-d", "--debug-levels", nargs="+")
+                self.add_argument("-r", "--max-retries")
+
+        help_text = " ".join(DebugOptionsTap().format_help().split())
+        self.assertIn("--aws-profile AWS_PROFILE (str, default=default) The AWS profile to use", help_text)
+        self.assertIn("(list[Literal[1, 2]], default=[1]) Levels to print", help_text)
+        self.assertIn("--max-retries MAX_RETRIES (int, required) Required retry count", help_text)
+        self.assertIn("--other_arg OTHER_ARG (int, default=7) Unconfigured snake_case arg", help_text)
+
+        default_args = DebugOptionsTap().parse_args(["--max-retries", "3"])
+        self.assertEqual(default_args.aws_profile, "default")
+        self.assertEqual(default_args.debug_levels, [1])
+        self.assertEqual(default_args.max_retries, 3)
+        self.assertEqual(default_args.other_arg, 7)
+        self.assertEqual(
+            default_args.as_dict(),
+            {"aws_profile": "default", "debug_levels": [1], "max_retries": 3, "other_arg": 7},
+        )
+
+        short_args = DebugOptionsTap().parse_args(["-a", "prod", "-d", "2", "1", "-r", "5", "--other_arg", "9"])
+        self.assertEqual(short_args.aws_profile, "prod")
+        self.assertEqual(short_args.debug_levels, [2, 1])
+        self.assertEqual(short_args.max_retries, 5)
+        self.assertEqual(short_args.other_arg, 9)
+
+        long_args = DebugOptionsTap().parse_args(["--aws-profile", "dev", "--debug-levels", "2", "--max-retries", "1"])
+        self.assertEqual(long_args.aws_profile, "dev")
+        self.assertEqual(long_args.debug_levels, [2])
+        self.assertEqual(long_args.max_retries, 1)
+
+        for invalid_cli in (
+            [],  # missing required --max-retries
+            ["-r", "1", "-d", "3"],  # invalid Literal choice
+            ["-r", "1", "-d"],  # violates nargs="+"
+            ["-r", "1", "--debug_levels", "2"],  # underscore flag not registered
+        ):
+            with self.assertRaises(SystemExit):
+                DebugOptionsTap().parse_args(invalid_cli)
+
+    def test_mismatch_dash_underscore_without_underscores_to_dashes(self) -> None:
+        class MismatchNoFlagTap(Tap):
+            arg_arg_arg: int = 5  # Mixed dash/underscore comment
+
+            def configure(self) -> None:
+                self.add_argument("--arg-arg_arg", "-arg")
+
+        help_text = " ".join(MismatchNoFlagTap().format_help().split())
+        self.assertIn("(int, default=5) Mixed dash/underscore comment", help_text)
+        self.assertEqual(MismatchNoFlagTap().parse_args([]).arg_arg_arg, 5)
+        self.assertEqual(MismatchNoFlagTap().parse_args(["--arg-arg_arg", "12"]).arg_arg_arg, 12)
+        self.assertEqual(MismatchNoFlagTap().parse_args(["-arg", "13"]).arg_arg_arg, 13)
 
 
 class ParseExplicitBoolArgsTests(TestCase):
