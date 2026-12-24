@@ -229,11 +229,17 @@ class EdgeCaseTests(TestCase):
         help_text = " ".join(ChildPercentTap().format_help().split())
         self.assertIn("Run report at 100% accuracy (%Y-%m-%d).", help_text)
         self.assertIn("pos (str, default=%Y-%m-%d) Positional % comment", help_text)
-        self.assertIn("-p PARENT_FMT, --parent_fmt PARENT_FMT (str, default=%Y-%m-%d) Parent %Y comment", help_text)
+        parent_flag = (
+            "-p, --parent_fmt PARENT_FMT" if sys.version_info >= (3, 13) else "-p PARENT_FMT, --parent_fmt PARENT_FMT"
+        )
+        opt_lit_type = (
+            "Literal['50%', '100%'] | None" if sys.version_info >= (3, 14) else "Optional[Literal['50%', '100%']]"
+        )
+        self.assertIn(f"{parent_flag} (str, default=%Y-%m-%d) Parent %Y comment", help_text)
         self.assertIn("--ratio RATIO (str, default=100%%) Literal %% sign", help_text)
         self.assertIn("--ratios [RATIOS ...] (list[str], default=['50%', '100%']) Multiline % comment", help_text)
         self.assertIn(
-            "--opt_lit {50%,100%} (Optional[Literal['50%', '100%']], default=50%) Optional % literal",
+            f"--opt_lit {{50%,100%}} ({opt_lit_type}, default=50%) Optional % literal",
             help_text,
         )
         self.assertIn(
