@@ -154,22 +154,20 @@ def type_to_str(type_annotation: type | Any) -> str:
     return str(type_annotation).replace("typing.", "")
 
 
-def get_argument_name(*name_or_flags) -> str:
-    """Gets the name of the argument.
+def get_argument_name(*name_or_flags: str, dest: Optional[str] = None) -> str:
+    """Use the explicit destination, then the first long option, then the first name."""
+    if not name_or_flags:
+        raise ValueError("Expected an argument name or option string.")
+    if len(name_or_flags) > 1 and any(not flag.startswith("-") for flag in name_or_flags):
+        raise ValueError("A positional argument must be the only name provided.")
 
-    :param name_or_flags: Either a name or a list of option strings, e.g. foo or -f, --foo.
-    :return: The name of the argument (extracted from name_or_flags).
-    """
+    if dest is not None:
+        return dest
     if "-h" in name_or_flags or "--help" in name_or_flags:
         return "help"
 
-    if len(name_or_flags) > 1:
-        name_or_flags = tuple(n_or_f for n_or_f in name_or_flags if n_or_f.startswith("--"))
-
-    if len(name_or_flags) != 1:
-        raise ValueError(f"There should only be a single canonical name for argument {name_or_flags}!")
-
-    return name_or_flags[0].lstrip("-")
+    name = next((flag for flag in name_or_flags if flag.startswith("--")), name_or_flags[0])
+    return name.lstrip("-")
 
 
 def get_dest(*name_or_flags, **kwargs) -> str:
