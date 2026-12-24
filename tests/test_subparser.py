@@ -232,6 +232,38 @@ class TestSubparser(TestCase):
         with self.assertRaises(SystemExit):
             Arguments(underscores_to_dashes=True).parse_args("add-proposal --proposal_id 1".split())
 
+    def test_subparser_docstring_with_percent(self):
+        class RunSubparser(Tap):
+            """Run at 50% speed with %Y-%m-%d (and %s)."""
+
+            date_format: str = "%Y-%m-%d"  # Subparser % comment
+
+        class ExplicitHelpSubparser(Tap):
+            """Ignored docstring with 100%."""
+
+            x: int = 1
+
+        class NoDocSubparser(Tap):
+            y: int = 2
+
+        class MainArgs(Tap):
+            def configure(self) -> None:
+                self.add_subparser("run", RunSubparser)
+                self.add_subparser("explicit", ExplicitHelpSubparser, help="Explicit %(prog)s help (100%%)")
+                self.add_subparser("nodoc", NoDocSubparser)
+
+        parser = MainArgs(prog="main")
+        main_help = " ".join(parser.format_help().split())
+        self.assertIn("run Run at 50% speed with %Y-%m-%d (and %s).", main_help)
+        self.assertIn("explicit Explicit main help (100%)", main_help)
+
+        sub_help = " ".join(parser._subparsers._name_parser_map["run"].format_help().split())
+        self.assertIn("Run at 50% speed with %Y-%m-%d (and %s).", sub_help)
+        self.assertIn("--date_format DATE_FORMAT (str, default=%Y-%m-%d) Subparser % comment", sub_help)
+
+        args = MainArgs().parse_args(["run", "--date_format", "%d/%m/%Y"])
+        self.assertEqual(args.date_format, "%d/%m/%Y")
+
 
 if __name__ == "__main__":
     unittest.main()

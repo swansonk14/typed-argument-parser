@@ -6,11 +6,11 @@ import contextlib
 import io
 import sys
 import unittest
-from dataclasses import dataclass
-from typing import Any, List, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Any, List, Literal, Optional, Tuple
 from unittest import TestCase
 
-from tap import Positional, tapify
+from tap import Positional, tapify, to_tap_class
 
 try:
     import pydantic
@@ -1623,6 +1623,82 @@ class TestTapifyUnderscoresToDashes(unittest.TestCase):
             # Using underscore when dashes are expected causes a parse error.
             with self.assertRaises(SystemExit):
                 tapify(target, command_line_args=["--my_arg", "value"], underscores_to_dashes=True)
+
+
+class TestTapifyPercentHelp(unittest.TestCase):
+    def test_percent_in_tapify_and_to_tap_class_help(self) -> None:
+        def run_report(fmt: str = "%Y-%m-%d", zoom: Literal["50%", "100%"] = "100%") -> tuple[str, str]:
+            """Run report at 100% accuracy (%Y).
+
+            :param fmt: Date format like %Y-%m-%d (100% literal).
+            :param zoom: Zoom % level, e.g. %s or %(default)s.
+            """
+            return fmt, zoom
+
+        class ReportJob:
+            def __init__(self, fmt: str = "%Y-%m-%d", zoom: Literal["50%", "100%"] = "100%"):
+                """Run report at 100% accuracy (%Y).
+
+                :param fmt: Date format like %Y-%m-%d (100% literal).
+                :param zoom: Zoom % level, e.g. %s or %(default)s.
+                """
+                self.fmt = fmt
+                self.zoom = zoom
+
+        @dataclass
+        class ReportConfig:
+            """Run report at 100% accuracy (%Y)."""
+
+            fmt: str = field(default="%Y-%m-%d", metadata={"description": "Date format like %Y-%m-%d (100% literal)."})
+            zoom: Literal["50%", "100%"] = field(
+                default="100%", metadata={"description": "Zoom % level, e.g. %s or %(default)s."}
+            )
+
+        targets: list[Any] = [run_report, ReportJob, ReportConfig]
+        if _IS_PYDANTIC_V1 is False:
+
+            class PydanticReportConfig(pydantic.BaseModel):
+                """Run report at 100% accuracy (%Y)."""
+
+                fmt: str = pydantic.Field(default="%Y-%m-%d", description="Date format like %Y-%m-%d (100% literal).")
+                zoom: Literal["50%", "100%"] = pydantic.Field(
+                    default="100%", description="Zoom % level, e.g. %s or %(default)s."
+                )
+
+            targets.append(PydanticReportConfig)
+
+        for target in targets:
+            tap_help = " ".join(to_tap_class(target)().format_help().split())
+            self.assertIn(
+                "--fmt FMT (str, default=%Y-%m-%d) Date format like %Y-%m-%d (100% literal).",
+                tap_help,
+            )
+            self.assertIn(
+                "--zoom {50%,100%} (Literal['50%', '100%'], default=100%) Zoom % level, e.g. %s or %(default)s.",
+                tap_help,
+            )
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                with self.assertRaises(SystemExit) as cm:
+                    tapify(target, command_line_args=["-h"])
+            self.assertEqual(cm.exception.code, 0)
+            tapify_help = " ".join(buf.getvalue().split())
+            self.assertIn("Run report at 100% accuracy (%Y).", tapify_help)
+            self.assertIn(
+                "--fmt FMT (str, default=%Y-%m-%d) Date format like %Y-%m-%d (100% literal).",
+                tapify_help,
+            )
+            self.assertIn(
+                "--zoom {50%,100%} (Literal['50%', '100%'], default=100%) Zoom % level, e.g. %s or %(default)s.",
+                tapify_help,
+            )
+
+        self.assertEqual(tapify(run_report, command_line_args=[]), ("%Y-%m-%d", "100%"))
+        self.assertEqual(
+            tapify(run_report, command_line_args=["--fmt", "%d/%m/%Y", "--zoom", "50%"]),
+            ("%d/%m/%Y", "50%"),
+        )
 
 
 if __name__ == "__main__":
