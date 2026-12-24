@@ -379,8 +379,9 @@ class Tap(ArgumentParser):
 
     def add_subparser(self, flag: str, subparser_type: type, **kwargs) -> None:
         """Add a subparser to the collection of subparsers"""
-        help_desc = kwargs.get("help", subparser_type.__doc__)
-        kwargs["help"] = help_desc
+        if "help" not in kwargs:
+            # Escape "%" so a literal percent in a subparser docstring doesn't crash argparse's "%"-formatting.
+            kwargs["help"] = subparser_type.__doc__.replace("%", "%%") if subparser_type.__doc__ is not None else None
 
         self._subparser_buffer.append((flag, subparser_type, kwargs))
 

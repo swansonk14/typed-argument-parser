@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, Iterable, List, Literal, Optional, Set, Tuple, Union
 from unittest import TestCase
 
-from tap import Tap
+from tap import Positional, Tap
 
 
 # Suppress prints from SystemExit
@@ -118,6 +118,136 @@ class EdgeCaseTests(TestCase):
                 self.add_argument("--limit", type=int, default=10, help="Limit: %(default)s%%")
 
         self.assertIn("Limit: 10%", ReportTap().format_help())
+
+    def test_argparse_percent_formatting_on_class_variables(self) -> None:
+        class FormattedHelpTap(Tap):
+            date_format: str = "%Y-%m-%d"  # Ignored when explicit help is set (50%)
+            zoom: Literal["50%", "100%"] = "100%"
+            auto_format: str = "%Y/%m/%d"  # Auto-generated help with 100% literal %
+
+            def configure(self) -> None:
+                self.add_argument(
+                    "--date_format",
+                    metavar="FMT",
+                    help="%(prog)s format for %(dest)s (type=%(type)s, metavar=%(metavar)s, default=%(default)s)",
+                )
+                self.add_argument(
+                    "--zoom",
+                    help="Zoom choices=[%(choices)s], default=%(default)s, literal=100%%",
+                )
+
+        help_text = " ".join(FormattedHelpTap(prog="report", usage="%(prog)s [options]").format_help().split())
+        self.assertIn("usage: report [options]", help_text)
+        self.assertIn(
+            "--date_format FMT report format for date_format (type=str, metavar=FMT, default=%Y-%m-%d)",
+            help_text,
+        )
+        self.assertIn(
+            "--zoom {50%,100%} Zoom choices=[50%, 100%], default=100%, literal=100%",
+            help_text,
+        )
+        self.assertIn(
+            "--auto_format AUTO_FORMAT (str, default=%Y/%m/%d) Auto-generated help with 100% literal %",
+            help_text,
+        )
+
+        default_args = FormattedHelpTap().parse_args([])
+        self.assertEqual(default_args.date_format, "%Y-%m-%d")
+        self.assertEqual(default_args.zoom, "100%")
+        self.assertEqual(default_args.auto_format, "%Y/%m/%d")
+
+        parsed_args = FormattedHelpTap().parse_args(
+            ["--date_format", "%d/%m/%Y", "--zoom", "50%", "--auto_format", "%H:%M"]
+        )
+        self.assertEqual(parsed_args.date_format, "%d/%m/%Y")
+        self.assertEqual(parsed_args.zoom, "50%")
+        self.assertEqual(parsed_args.auto_format, "%H:%M")
+
+    def test_percent_in_hash_comment_help(self) -> None:
+        class HashCommentPercentTap(Tap):
+            date_format: str = "%Y-%m-%d"  # Date format like %Y-%m-%d (100% literal)
+            zoom: Literal["50%", "100%"] = "100%"  # Zoom % level, e.g. %s or %(default)s
+
+        help_text = " ".join(HashCommentPercentTap().format_help().split())
+        self.assertIn(
+            "--date_format DATE_FORMAT (str, default=%Y-%m-%d) Date format like %Y-%m-%d (100% literal)",
+            help_text,
+        )
+        self.assertIn(
+            "--zoom {50%,100%} (Literal['50%', '100%'], default=100%) Zoom % level, e.g. %s or %(default)s",
+            help_text,
+        )
+
+    def test_percent_in_triple_quote_comment_help(self) -> None:
+        class TripleQuoteCommentPercentTap(Tap):
+            discount: float = 0.25
+            """Discount rate in % (e.g. 25% off, %s literal)."""
+
+            schedule: str = "%Y-%m-%d"
+            """
+            Schedule format using %Y-%m-%d.
+            Must preserve 100% of % signs and %(default)s.
+            """
+
+            threshold: int = 90  # Minimum % threshold
+            """Must be between 0% and 100% (not %(default)s)."""
+
+        help_text = " ".join(TripleQuoteCommentPercentTap().format_help().split())
+        self.assertIn(
+            "--discount DISCOUNT (float, default=0.25) Discount rate in % (e.g. 25% off, %s literal).",
+            help_text,
+        )
+        self.assertIn(
+            "--schedule SCHEDULE (str, default=%Y-%m-%d) Schedule format using %Y-%m-%d. "
+            "Must preserve 100% of % signs and %(default)s.",
+            help_text,
+        )
+        self.assertIn(
+            "--threshold THRESHOLD (int, default=90) Minimum % threshold Must be between 0% and 100% (not %(default)s).",
+            help_text,
+        )
+
+    def test_percent_edge_cases_in_generated_help(self) -> None:
+        class BasePercentTap(Tap):
+            parent_fmt: str = "%Y-%m-%d"  # Parent %Y comment
+
+        class ChildPercentTap(BasePercentTap):
+            """Run report at 100% accuracy (%Y-%m-%d)."""
+
+            pos: Positional[str] = "%Y-%m-%d"  # Positional % comment
+            ratio: str = "100%%"  # Literal %% sign
+            ratios: list[str] = [
+                "50%",
+                "100%",
+            ]  # Multiline % comment
+            opt_lit: Optional[Literal["50%", "100%"]] = "50%"  # Optional % literal
+            pair: tuple[Literal["50%", "100%"], int] = ("50%", 1)  # Tuple % literal
+
+            def configure(self) -> None:
+                self.add_argument("-p", "--parent_fmt")
+
+        help_text = " ".join(ChildPercentTap().format_help().split())
+        self.assertIn("Run report at 100% accuracy (%Y-%m-%d).", help_text)
+        self.assertIn("pos (str, default=%Y-%m-%d) Positional % comment", help_text)
+        self.assertIn("-p PARENT_FMT, --parent_fmt PARENT_FMT (str, default=%Y-%m-%d) Parent %Y comment", help_text)
+        self.assertIn("--ratio RATIO (str, default=100%%) Literal %% sign", help_text)
+        self.assertIn("--ratios [RATIOS ...] (list[str], default=['50%', '100%']) Multiline % comment", help_text)
+        self.assertIn(
+            "--opt_lit {50%,100%} (Optional[Literal['50%', '100%']], default=50%) Optional % literal",
+            help_text,
+        )
+        self.assertIn(
+            "--pair PAIR PAIR (tuple[Literal['50%', '100%'], int], default=('50%', 1)) Tuple % literal",
+            help_text,
+        )
+
+        args = ChildPercentTap().parse_args(["%d/%m/%Y"])
+        self.assertEqual(args.pos, "%d/%m/%Y")
+        self.assertEqual(args.parent_fmt, "%Y-%m-%d")
+        self.assertEqual(args.ratio, "100%%")
+        self.assertEqual(args.ratios, ["50%", "100%"])
+        self.assertEqual(args.opt_lit, "50%")
+        self.assertEqual(args.pair, ("50%", 1))
 
 
 class RequiredClassVariableTests(TestCase):
