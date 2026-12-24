@@ -1243,6 +1243,44 @@ class AddArgumentTests(TestCase):
             with self.assertRaises(SystemExit):
                 ExplicitLiteralChoicesTap().parse_args(invalid_cli)
 
+    def test_explicit_choices_outside_literal_fails_without_explicit_type(self) -> None:
+        class OutOfLiteralChoicesTap(Tap):
+            x: Literal[1, 2, 3] = 1
+            s: Literal["a", "b", "c"] = "a"
+
+            def configure(self) -> None:
+                self.add_argument("--x", choices=[1, 5])
+                self.add_argument("--s", choices=["a", "e"])
+
+        self.assertEqual(OutOfLiteralChoicesTap().parse_args(["--x", "1"]).x, 1)
+        self.assertEqual(OutOfLiteralChoicesTap().parse_args(["--s", "a"]).s, "a")
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesTap().parse_args(["--x", "5"])
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesTap().parse_args(["--x", "2"])
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesTap().parse_args(["--s", "e"])
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesTap().parse_args(["--s", "b"])
+
+    def test_explicit_choices_outside_literal_succeeds_with_explicit_type(self) -> None:
+        class OutOfLiteralChoicesWithTypeTap(Tap):
+            x: Literal[1, 2, 3] = 1
+            s: Literal["a", "b", "c"] = "a"
+
+            def configure(self) -> None:
+                self.add_argument("--x", type=int, choices=[1, 5])
+                self.add_argument("--s", type=str, choices=["a", "e"])
+
+        self.assertEqual(OutOfLiteralChoicesWithTypeTap().parse_args(["--x", "1"]).x, 1)
+        self.assertEqual(OutOfLiteralChoicesWithTypeTap().parse_args(["--x", "5"]).x, 5)
+        self.assertEqual(OutOfLiteralChoicesWithTypeTap().parse_args(["--s", "a"]).s, "a")
+        self.assertEqual(OutOfLiteralChoicesWithTypeTap().parse_args(["--s", "e"]).s, "e")
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesWithTypeTap().parse_args(["--x", "2"])
+        with self.assertRaises(SystemExit):
+            OutOfLiteralChoicesWithTypeTap().parse_args(["--s", "b"])
+
 
 class KnownTap(Tap):
     arg_int: int = 2
