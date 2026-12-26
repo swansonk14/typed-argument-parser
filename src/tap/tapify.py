@@ -151,7 +151,7 @@ def _tap_data_from_data_model(
 
     # Determine what type of data model it is and extract fields accordingly
     if dataclasses.is_dataclass(data_model):
-        name_to_field = {field.name: field for field in dataclasses.fields(data_model)}
+        name_to_field = {field.name: field for field in dataclasses.fields(data_model) if field.init}
         has_kwargs = False
         known_only = False
     elif _is_pydantic_base_model(data_model):
