@@ -9,7 +9,7 @@ from argparse import ArgumentTypeError
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Iterable, List, Literal, Optional, Set, Tuple, Union
+from typing import Any, Iterable, List, Literal, LiteralString, Optional, Set, Tuple, Union
 from unittest import TestCase
 
 from tap import Positional, Tap, TapIgnore
@@ -2274,6 +2274,56 @@ class LazyArgs(Tap):
         self.assertIs(args.ign_tf, str)
         self.assertEqual(args.td, {"a": 2})
         self.assertEqual(args.ign_td, {"a": 1, "b": "ok"})
+
+
+class ModernTypingTests(TestCase):
+    def test_literal_string(self):
+        class LiteralStringTap(Tap):
+            name: LiteralString
+            opt_name: Optional[LiteralString] = None
+            names: list[LiteralString] = ["a"]
+            pair: tuple[LiteralString, int] = ("b", 1)
+
+        args = LiteralStringTap().parse_args(
+            ["--name", "alice", "--opt_name", "bob", "--names", "c", "d", "--pair", "e", "2"]
+        )
+        self.assertEqual(args.name, "alice")
+        self.assertEqual(args.opt_name, "bob")
+        self.assertEqual(args.names, ["c", "d"])
+        self.assertEqual(args.pair, ("e", 2))
+
+    @unittest.skipIf(sys.version_info < (3, 12), "Requires Python 3.12+ PEP 695 TypeAliasType")
+    def test_type_alias_type(self):
+        from typing import TypeAliasType
+
+        MyInt = TypeAliasType("MyInt", int)
+        MyList = TypeAliasType("MyList", list[int])
+        MySet = TypeAliasType("MySet", set[str])
+        MyOpt = TypeAliasType("MyOpt", int | None)
+        MyLit = TypeAliasType("MyLit", Literal["a", "b"])
+        IgnoredInt = TypeAliasType("IgnoredInt", TapIgnore[int])
+        PosInt = TypeAliasType("PosInt", Positional[int])
+
+        class AliasTap(Tap):
+            pos: PosInt
+            a: MyInt = 1
+            b: MyList = [1, 2]
+            c: MySet = {"x"}
+            d: MyOpt = None
+            e: MyLit = "a"
+            ignored: IgnoredInt = 99
+
+        args = AliasTap().parse_args(["10", "--a", "5", "--b", "3", "4", "--c", "y", "z", "y", "--d", "7", "--e", "b"])
+        self.assertEqual(args.pos, 10)
+        self.assertEqual(args.a, 5)
+        self.assertEqual(args.b, [3, 4])
+        self.assertEqual(args.c, {"y", "z"})
+        self.assertEqual(args.d, 7)
+        self.assertEqual(args.e, "b")
+        self.assertEqual(args.ignored, 99)
+
+        with self.assertRaises(SystemExit):
+            AliasTap().parse_args(["10", "--ignored", "1"])
 
 
 if __name__ == "__main__":

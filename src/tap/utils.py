@@ -29,6 +29,8 @@ PathLike = str | os.PathLike
 _FROZENDICT_TYPE = getattr(builtins, "frozendict", None)
 # TODO: Remove once Python < 3.15 is no longer supported and use builtins.sentinel directly
 _SENTINEL_TYPE = getattr(builtins, "sentinel", None)
+# TODO: Remove once Python < 3.12 is no longer supported and use typing.TypeAliasType directly
+_TYPE_ALIAS_TYPE = getattr(typing, "TypeAliasType", None)
 
 
 def check_output(command: list[str], suppress_stderr: bool = True, **kwargs) -> str:
@@ -381,6 +383,7 @@ def get_class_variables(cls: type) -> dict[str, dict[str, str]]:
 
 def get_literals(literal: Literal, variable: str) -> tuple[Callable[[str], Any], list[type]]:  # pyright: ignore[reportInvalidTypeForm]
     """Extracts the values from a Literal type and ensures that the values are all primitive types."""
+    literal = unwrap_type_alias(literal)
     literals = list(typing.get_args(literal))
 
     if not all(isinstance(literal, PRIMITIVES) for literal in literals):
@@ -612,7 +615,27 @@ def is_none_or_sentinel(tp: Any) -> bool:
     return tp is type(None) or tp is None or (_SENTINEL_TYPE is not None and isinstance(tp, _SENTINEL_TYPE))
 
 
+def unwrap_type_alias(tp: Any) -> Any:
+    """Recursively unwraps PEP 695 ``TypeAliasType`` objects to their underlying value."""
+    if _TYPE_ALIAS_TYPE is not None:
+        while isinstance(tp, _TYPE_ALIAS_TYPE):
+            tp = tp.__value__
+    return tp
+
+
+def unwrap_type(tp: Any) -> Any:
+    """Recursively unwraps ``TypeAliasType`` and ``Annotated`` wrappers to the underlying runtime type."""
+    while True:
+        unwrapped = unwrap_type_alias(tp)
+        if typing.get_origin(unwrapped) is Annotated:
+            unwrapped = typing.get_args(unwrapped)[0]
+        if unwrapped is tp:
+            return unwrapped
+        tp = unwrapped
+
+
 def is_literal_type(tp: Any) -> bool:
+    tp = unwrap_type_alias(tp)
     return tp is Literal or typing.get_origin(tp) is Literal
 
 
@@ -629,6 +652,7 @@ class _TapPositionalMarker:
 
 def _is_marked_annotation(var_type: type | Any, marker: type) -> bool:
     """Checks if the provided type is `Annotated` and contains the provided marker in the Annotation arguments."""
+    var_type = unwrap_type_alias(var_type)
     # Note: typing_inspect.get_origin will return the inner type and args and not Annotated
     return typing.get_origin(var_type) is Annotated and marker in typing.get_args(var_type)[1:]
 

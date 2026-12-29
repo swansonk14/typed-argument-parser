@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, List, Literal, Optional, Tuple
+from typing import Any, List, Literal, LiteralString, Optional, Tuple
 from unittest import TestCase
 
 from tap import Positional, tapify, to_tap_class
@@ -1478,6 +1478,13 @@ def lazy_func(p: pathlib.Path, d: Decimal = Decimal("2.5")) -> tuple:
 
         self.assertIs(to_tap_class(Config)().parse_args([]).x, UNSET)
         self.assertEqual(to_tap_class(Config)().parse_args(["--x", "9"]).x, 9)
+
+    def test_tapify_literal_string(self):
+        def greet(name: LiteralString, prefix: LiteralString = "hi") -> str:
+            return f"{prefix} {name}"
+
+        self.assertEqual(tapify(greet, command_line_args=["--name", "world"]), "hi world")
+        self.assertEqual(tapify(greet, command_line_args=["--name", "world", "--prefix", "hello"]), "hello world")
 
 
 class TestTapifyExplicitBool(unittest.TestCase):
