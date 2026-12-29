@@ -1,3 +1,5 @@
+import importlib.util
+import json
 import os
 import pickle
 import sys
@@ -9,7 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, Iterable, List, Literal, Optional, Set, Tuple, Union
 from unittest import TestCase
 
-from tap import Positional, Tap
+from tap import Positional, Tap, TapIgnore
 
 
 # Suppress prints from SystemExit
@@ -2081,6 +2083,64 @@ class TestDefaultImmutability(TestCase):
 
         holy_hand_grenada[2] = 3
         self.assertEqual(args.array, [1, 2, 5])
+
+
+@unittest.skipIf(sys.version_info < (3, 15), "Requires Python 3.15+")
+class Python315CompatibilityTests(TestCase):
+    def test_explicit_lazy_imports_in_tap(self) -> None:
+        mod_name = "_tap_lazy_import_tap_test_mod"
+        source = """lazy import pathlib
+lazy from decimal import Decimal
+from tap import Tap, TapIgnore
+
+class LazyArgs(Tap):
+    p: pathlib.Path
+    d: Decimal = Decimal("1.5")
+    ign: TapIgnore[pathlib.Path] = None
+"""
+        with TemporaryDirectory() as tmp:
+            mod_path = Path(tmp) / f"{mod_name}.py"
+            mod_path.write_text(source, encoding="utf-8")
+            spec = importlib.util.spec_from_file_location(mod_name, mod_path)
+            assert spec is not None and spec.loader is not None
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[mod_name] = mod
+            self.addCleanup(lambda: sys.modules.pop(mod_name, None))
+            spec.loader.exec_module(mod)
+
+            parsed = mod.LazyArgs().parse_args(["--p", "/tmp/foo", "--d", "3.14"])
+            self.assertEqual(parsed.p, Path("/tmp/foo"))
+            self.assertEqual(str(parsed.d), "3.14")
+            self.assertIsNone(parsed.ign)
+
+    def test_type_form_and_typed_dict(self) -> None:
+        from typing import TypedDict, TypeForm
+
+        class ClosedTD(TypedDict, closed=True):
+            a: int
+
+        class ExtraTD(TypedDict, extra_items=str):
+            a: int
+
+        class ModernTypingTap(Tap):
+            tf: TypeForm[int | str] = int
+            tf_int: TypeForm[int] = int
+            ign_tf: TapIgnore[TypeForm[str]] = str
+            td: ClosedTD = {"a": 1}
+            ign_td: TapIgnore[ExtraTD] = {"a": 1, "b": "ok"}
+
+            def configure(self) -> None:
+                self.add_argument("--tf", type=lambda s: {"int": int, "str": str}[s])
+                self.add_argument("--tf_int", type=lambda s: {"int": int, "bool": bool}[s])
+                self.add_argument("--td", type=json.loads)
+
+        self.assertIn("--tf", ModernTypingTap().format_help())
+        args = ModernTypingTap().parse_args(["--tf", "str", "--tf_int", "bool", "--td", '{"a": 2}'])
+        self.assertIs(args.tf, str)
+        self.assertIs(args.tf_int, bool)
+        self.assertIs(args.ign_tf, str)
+        self.assertEqual(args.td, {"a": 2})
+        self.assertEqual(args.ign_td, {"a": 1, "b": "ok"})
 
 
 if __name__ == "__main__":

@@ -3,10 +3,13 @@ Tests `tap.tapify`. Currently requires Pydantic v2.
 """
 
 import contextlib
+import importlib.util
 import io
 import sys
+import tempfile
 import unittest
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, List, Literal, Optional, Tuple
 from unittest import TestCase
 
@@ -1427,6 +1430,32 @@ class TapifyTests(TestCase):
         # providing the positional from the CLI works; it overrides the func_kwarg default
         output = tapify(greet, command_line_args=["Bob", "--age", "32"], name="Alice")
         self.assertEqual(output, "Hello, Bob (32)!")
+
+    @unittest.skipIf(sys.version_info < (3, 15), "Requires Python 3.15+")
+    def test_tapify_explicit_lazy_imports(self) -> None:
+        mod_name = "_tap_lazy_import_tapify_test_mod"
+        source = """lazy import pathlib
+lazy from decimal import Decimal
+
+def lazy_func(p: pathlib.Path, d: Decimal = Decimal("2.5")) -> tuple:
+    return (p, d)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            mod_path = Path(tmp) / f"{mod_name}.py"
+            mod_path.write_text(source, encoding="utf-8")
+            spec = importlib.util.spec_from_file_location(mod_name, mod_path)
+            assert spec is not None and spec.loader is not None
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[mod_name] = mod
+            self.addCleanup(lambda: sys.modules.pop(mod_name, None))
+            spec.loader.exec_module(mod)
+
+            res = tapify(mod.lazy_func, command_line_args=["--p", "/tmp/bar"])
+            self.assertEqual(res[0], Path("/tmp/bar"))
+            self.assertEqual(str(res[1]), "2.5")
+
+            cls = to_tap_class(mod.lazy_func)
+            self.assertEqual(cls().parse_args(["--p", "/tmp/baz"]).p, Path("/tmp/baz"))
 
 
 class TestTapifyExplicitBool(unittest.TestCase):

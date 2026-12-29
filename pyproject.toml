@@ -18,14 +18,14 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE.txt"]
 dependencies = ["docstring-parser >= 0.15"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Operating System :: OS Independent",
     "Typing :: Typed",
 ]
@@ -52,7 +52,7 @@ exclude-newer = "7 days"
 
 [tool.ruff]
 line-length    = 121
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.format]
 indent-style = "space"
