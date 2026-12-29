@@ -99,6 +99,7 @@ class TapifyTests(TestCase):
             finished: bool = field(init=False, default=False)
 
         job = tapify(Job, command_line_args=["--name", "example"])
+        self.assertFalse(job.finished)
         self.assertEqual(job, Job("example"))
         with self.assertRaises(SystemExit):
             tapify(Job, command_line_args=["--name", "example", "--finished"])
