@@ -101,6 +101,14 @@ def _is_pydantic_dataclass(obj: type[Any] | Any) -> bool:
         return pydantic.dataclasses.is_pydantic_dataclass(obj)
 
 
+def _resolve_type_hints(target: Any) -> dict[str, Any]:
+    """Resolve type hints on `target`, falling back to `{}` if resolution fails."""
+    try:
+        return get_type_hints(target, include_extras=True)
+    except (AttributeError, NameError, SyntaxError, TypeError):
+        return {}
+
+
 def _tap_data_from_data_model(
     data_model: Any, func_kwargs: dict[str, Any], param_to_description: dict[str, str] | None = None
 ) -> _TapData:
@@ -119,18 +127,18 @@ def _tap_data_from_data_model(
     """
     param_to_description = param_to_description or {}
 
-    def arg_data_from_dataclass(name: str, field: dataclasses.Field) -> _ArgData:
+    def arg_data_from_dataclass(name: str, field: dataclasses.Field, annotation: Any) -> _ArgData:
         def is_required(field: dataclasses.Field) -> bool:
             return field.default is dataclasses.MISSING and field.default_factory is dataclasses.MISSING
 
         description = param_to_description.get(name, field.metadata.get("description"))
         return _ArgData(
             name,
-            field.type,
+            annotation,
             is_required(field),
             field.default,
             description,
-            ignored=_is_marked_tap_ignore(field.type),
+            ignored=_is_marked_tap_ignore(annotation),
         )
 
     def arg_data_from_pydantic(name: str, field: _PydanticField, annotation: type | None = None) -> _ArgData:  # pyright: ignore[reportInvalidTypeForm]
@@ -149,7 +157,10 @@ def _tap_data_from_data_model(
         )
 
     # Determine what type of data model it is and extract fields accordingly
+    resolved_type_hints: dict[str, Any] = {}
     if dataclasses.is_dataclass(data_model):
+        data_model_cls = data_model if inspect.isclass(data_model) else type(data_model)
+        resolved_type_hints = _resolve_type_hints(data_model_cls)
         name_to_field = {field.name: field for field in dataclasses.fields(data_model) if field.init}
         has_kwargs = False
         known_only = False
@@ -173,13 +184,14 @@ def _tap_data_from_data_model(
     args_data: list[_ArgData] = []
     for name, field in name_to_field.items():
         if isinstance(field, dataclasses.Field):
+            field_type = resolved_type_hints.get(name, field.type)
             # Idiosyncrasy: if a pydantic Field is used in a pydantic dataclass, then field.default is a FieldInfo
             # object instead of the field's default value. Furthermore, field.annotation is always NoneType. Luckily,
             # the actual type of the field is stored in field.type
             if isinstance(field.default, _PYDANTIC_FIELD_TYPES):
-                arg_data = arg_data_from_pydantic(name, field.default, annotation=field.type)
+                arg_data = arg_data_from_pydantic(name, field.default, annotation=field_type)
             else:
-                arg_data = arg_data_from_dataclass(name, field)
+                arg_data = arg_data_from_dataclass(name, field, annotation=field_type)
         elif isinstance(field, _PYDANTIC_FIELD_TYPES):
             arg_data = arg_data_from_pydantic(name, field)
         else:
@@ -209,6 +221,8 @@ def _tap_data_from_class_or_function(
     known_only = False
 
     sig = inspect.signature(class_or_function)
+    hint_target = class_or_function.__init__ if inspect.isclass(class_or_function) else class_or_function
+    resolved_type_hints = _resolve_type_hints(hint_target)
 
     is_pydantic_v1_dataclass_class = (
         _IS_PYDANTIC_V1 and _is_pydantic_dataclass(class_or_function) and inspect.isclass(class_or_function)
@@ -232,7 +246,7 @@ def _tap_data_from_class_or_function(
             continue
 
         if param.annotation != inspect.Parameter.empty:
-            annotation = param.annotation
+            annotation = resolved_type_hints.get(param_name, param.annotation)
         else:
             annotation = Any
 

@@ -1785,5 +1785,106 @@ class TestTapifyPercentHelp(unittest.TestCase):
         )
 
 
+class TestTapifyDeferredAnnotations(unittest.TestCase):
+    def test_tapify_and_to_tap_class_resolve_string_forward_refs(self) -> None:
+        @dataclass
+        class StringRefConfig:
+            count: "_LaterInt"  # noqa: F821
+            items: "list[_LaterStr]"  # noqa: F821
+
+        class StringRefClass:
+            def __init__(
+                self,
+                count: "_LaterInt",  # noqa: F821
+                items: "list[_LaterStr]",  # noqa: F821
+            ) -> None:
+                self.count = count
+                self.items = items
+
+        def string_ref_fn(
+            count: "_LaterInt",  # noqa: F821
+            items: "list[_LaterStr]",  # noqa: F821
+        ) -> tuple[int, list[str]]:
+            return (count, items)
+
+        globals()["_LaterInt"] = int
+        self.addCleanup(globals().pop, "_LaterInt", None)
+        globals()["_LaterStr"] = str
+        self.addCleanup(globals().pop, "_LaterStr", None)
+
+        cfg = tapify(StringRefConfig, command_line_args=["--count", "42", "--items", "a", "b"])
+        self.assertEqual(cfg, StringRefConfig(count=42, items=["a", "b"]))
+        self.assertEqual(
+            to_tap_class(StringRefConfig)().parse_args(["--count", "7", "--items", "x"]).as_dict(),
+            {"count": 7, "items": ["x"]},
+        )
+
+        obj = tapify(StringRefClass, command_line_args=["--count", "9", "--items", "m", "n"])
+        self.assertEqual((obj.count, obj.items), (9, ["m", "n"]))
+        self.assertEqual(
+            to_tap_class(StringRefClass)().parse_args(["--count", "11", "--items", "p"]).as_dict(),
+            {"count": 11, "items": ["p"]},
+        )
+
+        self.assertEqual(
+            tapify(string_ref_fn, command_line_args=["--count", "3", "--items", "z"]),
+            (3, ["z"]),
+        )
+        self.assertEqual(
+            to_tap_class(string_ref_fn)().parse_args(["--count", "5", "--items", "w"]).as_dict(),
+            {"count": 5, "items": ["w"]},
+        )
+
+    @unittest.skipIf(sys.version_info < (3, 14), "Requires Python 3.14+ deferred annotations (PEP 649/749)")
+    def test_tapify_and_to_tap_class_resolve_deferred_annotations(self) -> None:
+        @dataclass
+        class DeferredConfig:
+            count: _LaterInt  # noqa: F821
+            items: list[_LaterStr]  # noqa: F821
+
+        class DeferredClass:
+            def __init__(
+                self,
+                count: _LaterInt,  # noqa: F821
+                items: list[_LaterStr],  # noqa: F821
+            ) -> None:
+                self.count = count
+                self.items = items
+
+        def deferred_fn(
+            count: _LaterInt,  # noqa: F821
+            items: list[_LaterStr],  # noqa: F821
+        ) -> tuple[int, list[str]]:
+            return (count, items)
+
+        globals()["_LaterInt"] = int
+        self.addCleanup(globals().pop, "_LaterInt", None)
+        globals()["_LaterStr"] = str
+        self.addCleanup(globals().pop, "_LaterStr", None)
+
+        cfg = tapify(DeferredConfig, command_line_args=["--count", "42", "--items", "a", "b"])
+        self.assertEqual(cfg, DeferredConfig(count=42, items=["a", "b"]))
+        self.assertEqual(
+            to_tap_class(DeferredConfig)().parse_args(["--count", "7", "--items", "x"]).as_dict(),
+            {"count": 7, "items": ["x"]},
+        )
+
+        obj = tapify(DeferredClass, command_line_args=["--count", "9", "--items", "m", "n"])
+        self.assertEqual((obj.count, obj.items), (9, ["m", "n"]))
+        self.assertEqual(
+            to_tap_class(DeferredClass)().parse_args(["--count", "11", "--items", "p"]).as_dict(),
+            {"count": 11, "items": ["p"]},
+        )
+
+        self.assertEqual(
+            tapify(deferred_fn, command_line_args=["--count", "3", "--items", "z"]),
+            (3, ["z"]),
+        )
+        self.assertEqual(
+            to_tap_class(deferred_fn)().parse_args(["--count", "5", "--items", "w"]).as_dict(),
+            {"count": 5, "items": ["w"]},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
