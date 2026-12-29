@@ -78,6 +78,31 @@ class TapifyTests(TestCase):
         for class_or_function in [pie, Pie, PieDataclass] + pydantic_data_models:
             self.assertEqual(tapify(class_or_function, command_line_args=[]), 3.14)
 
+    def test_tapify_dataclass_init_false(self):
+        @dataclass
+        class Rectangle:
+            width: int
+            height: int
+            area: int = field(init=False)
+
+            def __post_init__(self):
+                self.area = self.width * self.height
+
+        rectangle = tapify(Rectangle, command_line_args=["--width", "3", "--height", "4"])
+        self.assertEqual(rectangle.area, 12)
+        self.assertNotIn("--area", to_tap_class(Rectangle)().format_help())
+
+    def test_tapify_dataclass_init_false_with_default(self):
+        @dataclass
+        class Job:
+            name: str
+            finished: bool = field(init=False, default=False)
+
+        job = tapify(Job, command_line_args=["--name", "example"])
+        self.assertEqual(job, Job("example"))
+        with self.assertRaises(SystemExit):
+            tapify(Job, command_line_args=["--name", "example", "--finished"])
+
     def test_tapify_simple_types(self):
         def concat(a: int, simple: str, test: float, of: float, types: bool) -> str:
             return f"{a} {simple} {test} {of} {types}"
