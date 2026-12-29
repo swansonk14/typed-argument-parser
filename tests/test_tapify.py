@@ -2,6 +2,7 @@
 Tests `tap.tapify`. Currently requires Pydantic v2.
 """
 
+import builtins
 import contextlib
 import importlib.util
 import io
@@ -14,6 +15,9 @@ from typing import Any, List, Literal, Optional, Tuple
 from unittest import TestCase
 
 from tap import Positional, tapify, to_tap_class
+
+if sys.version_info >= (3, 15):
+    UNSET = builtins.sentinel("UNSET")
 
 try:
     import pydantic
@@ -1456,6 +1460,24 @@ def lazy_func(p: pathlib.Path, d: Decimal = Decimal("2.5")) -> tuple:
 
             cls = to_tap_class(mod.lazy_func)
             self.assertEqual(cls().parse_args(["--p", "/tmp/baz"]).p, Path("/tmp/baz"))
+
+    @unittest.skipIf(sys.version_info < (3, 15), "Requires Python 3.15+ PEP 661 sentinel")
+    def test_tapify_sentinel_unions(self):
+        def fn(x: int | UNSET = UNSET) -> int | UNSET:
+            return x
+
+        @dataclass
+        class Config:
+            x: int | UNSET = UNSET
+
+        self.assertIs(tapify(fn, command_line_args=[]), UNSET)
+        self.assertEqual(tapify(fn, command_line_args=["--x", "9"]), 9)
+
+        self.assertIs(tapify(Config, command_line_args=[]).x, UNSET)
+        self.assertEqual(tapify(Config, command_line_args=["--x", "9"]).x, 9)
+
+        self.assertIs(to_tap_class(Config)().parse_args([]).x, UNSET)
+        self.assertEqual(to_tap_class(Config)().parse_args(["--x", "9"]).x, 9)
 
 
 class TestTapifyExplicitBool(unittest.TestCase):
