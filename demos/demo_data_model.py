@@ -15,8 +15,6 @@ python demo_data_model.py \
     -arg 3.14
 """
 
-from typing import List, Optional, Union
-
 from pydantic import BaseModel, Field
 
 from tap import to_tap_class
@@ -29,7 +27,7 @@ class Model(BaseModel):
 
     arg_int: int = Field(description="some integer")
     arg_bool: bool = Field(default=True)
-    arg_list: Optional[List[str]] = Field(default=None, description="some list of strings")
+    arg_list: list[str] | None = Field(default=None, description="some list of strings")
 
 
 def main(model: Model) -> None:
@@ -37,13 +35,13 @@ def main(model: Model) -> None:
     print(model)
 
 
-def to_number(string: str) -> Union[float, int]:
+def to_number(string: str) -> float | int:
     return float(string) if "." in string else int(string)
 
 
 class ModelTap(to_tap_class(Model)):
     # You can supply additional arguments here
-    argument_with_really_long_name: Union[float, int] = 3
+    argument_with_really_long_name: float | int = 3
     "This argument has a long name and will be aliased with a short one"
 
     def configure(self) -> None:

@@ -7,10 +7,9 @@ handling
 
 import dataclasses
 import inspect
+from collections.abc import Callable, Sequence
 from types import SimpleNamespace
-
-# TODO: 3.11 use only Annotated to combine pydantic metadata
-from typing import Any, Callable, Optional, Sequence, TypeVar, _AnnotatedAlias, get_type_hints
+from typing import Annotated, Any, TypeVar, get_type_hints
 
 from docstring_parser import Docstring, parse
 
@@ -34,7 +33,7 @@ else:
     # typing.get_args(_PydanticField) is an empty tuple for some reason. Just repeat
     _PYDANTIC_FIELD_TYPES = (PydanticFieldBaseModel, PydanticFieldDataclass)
 
-from tap import Tap
+from tap.tap import Tap
 
 OutputType = TypeVar("OutputType")
 
@@ -58,13 +57,13 @@ class _ArgData:
     default: Any
     "Value of the argument if the argument isn't passed in. This gets ignored if `is_required`"
 
-    description: Optional[str] = ""
+    description: str | None = ""
     "Human-readable description of the argument"
 
     is_positional_only: bool = False
     "Whether or not the argument must be provided positionally"
 
-    pydantic_metadata: Optional[tuple[Any]] = None
+    pydantic_metadata: tuple[Any, ...] | None = None
     "Additional metadata from Annotated fields in Pydantic models"
 
     ignored: bool = False
@@ -103,7 +102,7 @@ def _is_pydantic_dataclass(obj: type[Any] | Any) -> bool:
 
 
 def _tap_data_from_data_model(
-    data_model: Any, func_kwargs: dict[str, Any], param_to_description: dict[str, str] = None
+    data_model: Any, func_kwargs: dict[str, Any], param_to_description: dict[str, str] | None = None
 ) -> _TapData:
     """
     Currently only works when `data_model` is a:
@@ -134,7 +133,7 @@ def _tap_data_from_data_model(
             ignored=_is_marked_tap_ignore(field.type),
         )
 
-    def arg_data_from_pydantic(name: str, field: _PydanticField, annotation: Optional[type] = None) -> _ArgData:  # pyright: ignore[reportInvalidTypeForm]
+    def arg_data_from_pydantic(name: str, field: _PydanticField, annotation: type | None = None) -> _ArgData:  # pyright: ignore[reportInvalidTypeForm]
         annotation = field.annotation if annotation is None else annotation
         # Prefer the description from param_to_description (from the data model / class docstring) over the
         # field.description b/c a docstring can be modified on the fly w/o causing real issues
@@ -313,14 +312,8 @@ def _tap_class(args_data: Sequence[_ArgData]) -> type[Tap]:
                 if variable not in self.class_variables:
                     annotation = str if arg_data.annotation is Any else arg_data.annotation
                     if arg_data.pydantic_metadata:
-                        # Pydantic does clean Annotated metadata, so we need to add it here
-                        # Make sure we have an _AnnotatedAlias and add the fields metadata to it
-                        # TODO: 3.11 use star expression:
-                        # annotation = Annotated[annotation, *arg_data.metadata]
-                        if not isinstance(annotation, _AnnotatedAlias):
-                            annotation = _AnnotatedAlias(annotation, arg_data.pydantic_metadata)
-                        else:
-                            annotation.__metadata__ = (*annotation.__metadata__, *arg_data.pydantic_metadata)
+                        # Pydantic strips Annotated metadata, so re-attach the field's metadata here
+                        annotation = Annotated[annotation, *arg_data.pydantic_metadata]
                     self._annotations_with_extras[variable] = annotation
                     self._annotations[variable] = _remove_extras_from_annotation(annotation)
                     if arg_data.ignored or self._is_ignored_argument(variable):
@@ -357,10 +350,10 @@ def to_tap_class(class_or_function: _ClassOrFunction) -> type[Tap]:
 def tapify(
     class_or_function: Callable[..., OutputType] | type[OutputType],
     known_only: bool = False,
-    command_line_args: Optional[list[str]] = None,
+    command_line_args: list[str] | None = None,
     explicit_bool: bool = False,
     underscores_to_dashes: bool = False,
-    description: Optional[str] = None,
+    description: str | None = None,
     **func_kwargs,
 ) -> OutputType:
     """Tapify initializes a class or runs a function by parsing arguments from the command line.
