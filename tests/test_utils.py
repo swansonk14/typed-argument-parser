@@ -1,3 +1,4 @@
+import builtins
 import inspect
 import json
 import os
@@ -572,6 +573,13 @@ class NestedReplaceTypeTests(TestCase):
         self.assertNotEqual(obj, replaced_obj)
         self.assertEqual(correct_obj, replaced_obj)
 
+    @unittest.skipIf(sys.version_info < (3, 15), "Requires Python 3.15+ PEP 814 frozendict")
+    def test_nested_replace_type_frozendict(self):
+        fdict = builtins.frozendict
+        replaced = _nested_replace_type(fdict({"a": (1, 2)}), tuple, list)
+        self.assertIsInstance(replaced, fdict)
+        self.assertEqual(replaced["a"], [1, 2])
+
 
 class Person:
     def __init__(self, name: str) -> None:
@@ -634,6 +642,33 @@ class PythonObjectEncoderTests(TestCase):
         dumps = json.dumps(obj, indent=4, sort_keys=True, cls=define_python_object_encoder(True))
         recreated_obj = json.loads(dumps, object_hook=as_python_object)
         self.assertEqual(recreated_obj, expected_obj)
+
+    @unittest.skipIf(sys.version_info < (3, 15), "Requires Python 3.15+ PEP 814 frozendict")
+    def test_python_object_encoder_frozendict(self):
+        fdict = builtins.frozendict
+        nested = fdict(
+            {
+                "pair": (1, 2),
+                "inner": fdict({"nums": (3, 4)}),
+                "list": [fdict({"k": (5,)})],
+                "dict": {"nested": fdict({"z": 6})},
+            }
+        )
+        wrapper = (fdict({"a": (7, 8)}), nested)
+        dumped = json.dumps(wrapper, cls=define_python_object_encoder())
+        loaded = json.loads(dumped, object_hook=as_python_object)
+
+        self.assertEqual(loaded, wrapper)
+        self.assertIsInstance(loaded, tuple)
+        self.assertIsInstance(loaded[0], fdict)
+        self.assertIsInstance(loaded[0]["a"], tuple)
+        self.assertIsInstance(loaded[1], fdict)
+        self.assertIsInstance(loaded[1]["pair"], tuple)
+        self.assertIsInstance(loaded[1]["inner"], fdict)
+        self.assertIsInstance(loaded[1]["inner"]["nums"], tuple)
+        self.assertIsInstance(loaded[1]["list"][0], fdict)
+        self.assertIsInstance(loaded[1]["list"][0]["k"], tuple)
+        self.assertIsInstance(loaded[1]["dict"]["nested"], fdict)
 
 
 class EnforceReproducibilityTests(TestCase):

@@ -25,6 +25,8 @@ from typing import (
 NO_CHANGES_STATUS = """nothing to commit, working tree clean"""
 PRIMITIVES = (str, int, float, bool)
 PathLike = str | os.PathLike
+# TODO: Remove once Python < 3.15 is no longer supported and use builtins.frozendict directly
+_FROZENDICT_TYPE = getattr(builtins, "frozendict", None)
 # TODO: Remove once Python < 3.15 is no longer supported and use builtins.sentinel directly
 _SENTINEL_TYPE = getattr(builtins, "sentinel", None)
 
@@ -436,33 +438,55 @@ class MockTuple:
         self.tuple = _tuple
 
 
-def _nested_replace_type(obj: Any, find_type: type, replace_type: type) -> Any:
-    """Replaces any instance (including instances within lists, tuple, dict) of find_type with an instance of replace_type.
+class MockFrozenDict:
+    """Mock of a frozendict needed to prevent JSON encoding frozendicts as dicts."""
 
-    Note: Tuples, lists, and dicts are NOT modified in place.
-    Note: Does NOT do a nested search through objects besides tuples, lists, and dicts (e.g. sets).
+    def __init__(self, _frozendict: Any) -> None:
+        self.frozendict = _frozendict
+
+
+def _nested_replace_types(obj: Any, type_map: dict[type, type]) -> Any:
+    """Recursively replaces instances of types in ``type_map`` with the result of calling the mapped wrapper.
+
+    Recurses through tuples, lists, dicts, and (on Python 3.15+) frozendicts in a single pass.
+    Containers are NOT modified in place.
+    """
+    if isinstance(obj, tuple):
+        obj = tuple(_nested_replace_types(item, type_map) for item in obj)
+
+    elif isinstance(obj, list):
+        obj = [_nested_replace_types(item, type_map) for item in obj]
+
+    elif isinstance(obj, dict):
+        obj = {
+            _nested_replace_types(key, type_map): _nested_replace_types(value, type_map) for key, value in obj.items()
+        }
+
+    elif _FROZENDICT_TYPE is not None and isinstance(obj, _FROZENDICT_TYPE):
+        obj = _FROZENDICT_TYPE(
+            {_nested_replace_types(key, type_map): _nested_replace_types(value, type_map) for key, value in obj.items()}
+        )
+
+    for find_type, replace_type in type_map.items():
+        if isinstance(obj, find_type):
+            obj = replace_type(obj)
+            break
+
+    return obj
+
+
+def _nested_replace_type(obj: Any, find_type: type, replace_type: type) -> Any:
+    """Replaces any instance (including instances within lists, tuple, dict, frozendict) of find_type with an instance of replace_type.
+
+    Note: Tuples, lists, dicts, and frozendicts are NOT modified in place.
+    Note: Does NOT do a nested search through objects besides tuples, lists, dicts, and frozendicts (e.g. sets).
 
     :param obj: The object to modify by replacing find_type instances with replace_type instances.
     :param find_type: The type to find in obj.
     :param replace_type: The type to used to replace find_type in obj.
     :return: A version of obj with all instances of find_type replaced by replace_type
     """
-    if isinstance(obj, tuple):
-        obj = tuple(_nested_replace_type(item, find_type, replace_type) for item in obj)
-
-    elif isinstance(obj, list):
-        obj = [_nested_replace_type(item, find_type, replace_type) for item in obj]
-
-    elif isinstance(obj, dict):
-        obj = {
-            _nested_replace_type(key, find_type, replace_type): _nested_replace_type(value, find_type, replace_type)
-            for key, value in obj.items()
-        }
-
-    if isinstance(obj, find_type):
-        obj = replace_type(obj)
-
-    return obj
+    return _nested_replace_types(obj, {find_type: replace_type})
 
 
 def define_python_object_encoder(skip_unpicklable: bool = False) -> "PythonObjectEncoder":  # pyright: ignore[reportUndefinedVariable] # noqa: F821
@@ -473,7 +497,10 @@ def define_python_object_encoder(skip_unpicklable: bool = False) -> "PythonObjec
         """
 
         def iterencode(self, o: Any, _one_shot: bool = False) -> Iterator[str]:
-            o = _nested_replace_type(o, tuple, MockTuple)
+            type_map: dict[type, type] = {tuple: MockTuple}
+            if _FROZENDICT_TYPE is not None:
+                type_map[_FROZENDICT_TYPE] = MockFrozenDict
+            o = _nested_replace_types(o, type_map)
             return super().iterencode(o, _one_shot)
 
         def default(self, obj: Any) -> Any:
@@ -481,6 +508,8 @@ def define_python_object_encoder(skip_unpicklable: bool = False) -> "PythonObjec
                 return {"_type": "set", "_value": list(obj)}
             elif isinstance(obj, MockTuple):
                 return {"_type": "tuple", "_value": list(obj.tuple)}
+            elif isinstance(obj, MockFrozenDict):
+                return {"_type": "frozendict", "_value": dict(obj.frozendict)}
 
             try:
                 return {
@@ -521,6 +550,9 @@ def as_python_object(dct: Any) -> Any:
 
         elif _type == "set":
             return set(value)
+
+        elif _type == "frozendict" and _FROZENDICT_TYPE is not None:
+            return _FROZENDICT_TYPE(value)
 
         elif _type.startswith("python_object"):
             return pickle.loads(b64decode(value.encode("utf-8")))
