@@ -420,6 +420,24 @@ class NestedOptionalTypeTests(TestCase):
         self.assertEqual(args.tuple_arbitrary_len_int, tuple_arbitrary_len_int)
         self.assertEqual(args.tuple_arbitrary_len_str, tuple_arbitrary_len_str)
 
+    def test_pipe_none_types(self):
+        class PipeNoneTap(Tap):
+            list_int: list[int] | None = None
+            set_str: set[str] | None = None
+            tuple_pair: tuple[bool, int] | None = None
+            tuple_arbitrary_len_int: tuple[int, ...] | None = None
+
+        args = PipeNoneTap().parse_args(
+            "--list_int 1 2 --set_str a b a --tuple_pair False 1 --tuple_arbitrary_len_int 1 2 3".split()
+        )
+
+        self.assertEqual(args.list_int, [1, 2])
+        self.assertEqual(args.set_str, {"a", "b"})
+        self.assertEqual(args.tuple_pair, (False, 1))
+        self.assertEqual(args.tuple_arbitrary_len_int, (1, 2, 3))
+
+        self.assertIsNone(PipeNoneTap().parse_args([]).tuple_pair)
+
 
 class ComplexTypeTap(Tap):
     path: Path

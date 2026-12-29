@@ -516,7 +516,7 @@ class Tap(ArgumentParser):
                     var_type = get_origin(self._annotations[variable])
 
                     # Unpack nested boxed types such as Optional[List[int]]
-                    if var_type is Union:
+                    if var_type in UNION_TYPES:
                         var_type = get_origin(get_args(self._annotations[variable])[0])
 
                         # If var_type is tuple as in Python 3.6, change to a typing type
