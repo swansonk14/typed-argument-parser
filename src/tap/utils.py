@@ -107,8 +107,8 @@ class GitInfo:
                 return ""
             raise e
 
-        # Remove .git at end
-        url = url[: -len(".git")]
+        # Remove .git at end (if present)
+        url = url.removesuffix(".git")
 
         # Convert ssh url to https url
         m = re.search("git@(.+):", url)
