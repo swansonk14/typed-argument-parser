@@ -13,14 +13,13 @@
 
 Tap is a typed modernization of Python's [argparse](https://docs.python.org/3/library/argparse.html) library.
 
-Tap provides the following benefits:
-- Static type checking
-- Code completion
-- Source code navigation (e.g. go to definition and go to implementation)
+- Static type checking, code completion, and go-to-definition
+- Lightweight wrapper around stdlib `argparse` with a single runtime dependency (`docstring-parser`)
+- Works with `Tap` subclasses, functions, classes, `dataclasses`, and Pydantic models (`tapify` / `to_tap_class`)
+- Built-in experiment reproducibility (`save()` / `load()` with git metadata)
+- Supports Python 3.11–3.15
 
 ![Tap](https://github.com/swansonk14/typed-argument-parser/raw/main/images/tap.png)
-
-See [this poster](https://docs.google.com/presentation/d/1AirN6gpiq4P1L8K003EsXmobVxP3A4AVEIR2KOEQN7Y/edit?usp=sharing), which we presented at [PyCon 2020](https://us.pycon.org/2020/), for a presentation of some of the relevant concepts we used to guide the development of Tap. 
 
 As of version 1.8.0, Tap includes `tapify`, which runs functions or initializes classes with arguments parsed from the command line. We show an example below.
 
@@ -37,6 +36,8 @@ if __name__ == '__main__':
 
 Running `python square.py --num 2` will print `The square of your number is 4.0.`. Please see [tapify](#tapify) for more details.
 
+See [this poster](https://docs.google.com/presentation/d/1AirN6gpiq4P1L8K003EsXmobVxP3A4AVEIR2KOEQN7Y/edit?usp=sharing), which we presented at [PyCon 2020](https://us.pycon.org/2020/), for a presentation of some of the relevant concepts we used to guide the development of Tap.
+
 ## Installation
 
 Tap requires Python 3.11+
@@ -45,6 +46,8 @@ To install Tap from PyPI run:
 
 ```shell
 pip install typed-argument-parser
+# or with uv
+uv add typed-argument-parser
 ```
 
 <details>
@@ -95,12 +98,12 @@ uv run pytest
     - [Types](#types)
       - [`str`, `int`, and `float`](#str-int-and-float)
       - [`bool`](#bool)
-      - [`Optional`](#optional)
-      - [`List`](#list)
-      - [`Set`](#set)
-      - [`Tuple`](#tuple)
+      - [`Optional` (`T | None` and `sentinel`)](#optional-t--none-and-sentinel)
+      - [`list`](#list)
+      - [`set`](#set)
+      - [`tuple`](#tuple)
       - [`Literal`](#literal)
-      - [`Union`](#union)
+      - [`Union` (`|`)](#union-)
       - [Complex Types](#complex-types)
     - [Ignore Attribute](#ignore-attribute)
     - [Argument processing](#argument-processing)
@@ -265,7 +268,7 @@ from tap import Tap
 
 class MyTap(Tap):
     positional_argument: str
-    list_of_three_things: List[str]
+    list_of_three_things: list[str]
     argument_with_really_long_name: int
 
     def configure(self):
@@ -299,14 +302,14 @@ Tap automatically handles all the following types:
 
 ```python
 str, int, float, bool
-Optional, Optional[str], Optional[int], Optional[float], Optional[bool]
+str | None, int | None, float | None, bool | None  # or Optional[...]
 list, list[str], list[int], list[float], list[bool]
 set, set[str], set[int], set[float], set[bool]
-tuple, tuple[Type1, Type2, etc.], tuple[Type, ...]
+tuple, tuple[Type1, Type2, ...], tuple[Type, ...]
 Literal
 ```
 
-Tap also supports `Union`, but this requires additional specification (see [Union](#-union-) section below).
+Tap also supports `Union` (`|`), but this requires additional specification (see [`Union` (`|`)](#union-) section below).
 
 Additionally, any type that can be instantiated with a string argument can be used. For example, in
 ```python
@@ -330,42 +333,42 @@ If an argument `arg` is specified as `arg: bool` or `arg: bool = False`, then ad
 
 Note that if the `Tap` instance is created with `explicit_bool=True`, then booleans can be specified on the command line as `--arg True` or `--arg False` rather than `--arg`. Additionally, booleans can be specified by prefixes of `True` and `False` with any capitalization as well as `1` or `0` (e.g. for True, `--arg tRu`, `--arg T`, `--arg 1` all suffice). 
 
-#### `Optional`
+#### `Optional` (`T | None` and `sentinel`)
 
 These arguments are parsed in exactly the same way as `str`, `int`, `float`, and `bool`. Note bools can be specified using the same rules as above and that `Optional` is equivalent to `Optional[str]`. In Python 3.15+, PEP 661 `sentinel` objects can also be used in single-type unions the same way as `None` (e.g., `UNSET = sentinel("UNSET")` with `int | UNSET = UNSET` or `list[int] | UNSET = UNSET`).
 
-#### `List`
+#### `list`
 
-If an argument `arg` is a `List`, simply specify the values separated by spaces just as you would with regular argparse. For example, `--arg 1 2 3` parses to `arg = [1, 2, 3]`.
+If an argument `arg` is a `list` (or `typing.List`), simply specify the values separated by spaces just as you would with regular argparse. For example, `--arg 1 2 3` parses to `arg = [1, 2, 3]`.
 
-#### `Set`
+#### `set`
 
-Identical to `List` but parsed into a set rather than a list.
+Identical to `list` but parsed into a set rather than a list.
 
-#### `Tuple`
+#### `tuple`
 
-Tuples can be used to specify a fixed number of arguments with specified types using the syntax `Tuple[Type1, Type2, etc.]` (e.g. `Tuple[str, int, bool, str]`). Tuples with a variable number of arguments are specified by `Tuple[Type, ...]` (e.g. `Tuple[int, ...]`). Note `Tuple` defaults to `Tuple[str, ...]`.
+Tuples can be used to specify a fixed number of arguments with specified types using the syntax `tuple[Type1, Type2, ...]` (e.g. `tuple[str, int, bool, str]`). Tuples with a variable number of arguments are specified by `tuple[Type, ...]` (e.g. `tuple[int, ...]`). Note `tuple` defaults to `tuple[str, ...]`. (`typing.Tuple` is also supported.)
 
 #### `Literal`
 
-Literal is analagous to argparse's [choices](https://docs.python.org/3/library/argparse.html#choices), which specifies the values that an argument can take. For example, if arg can only be one of 'H', 1, False, or 1.0078 then you would specify that `arg: Literal['H', 1, False, 1.0078]`. For instance, `--arg False` assigns arg to False and `--arg True` throws error.
+Literal is analogous to argparse's [choices](https://docs.python.org/3/library/argparse.html#choices), which specifies the values that an argument can take. For example, if arg can only be one of 'H', 1, False, or 1.0078 then you would specify that `arg: Literal['H', 1, False, 1.0078]`. For instance, `--arg False` assigns arg to False and `--arg True` throws error.
 
-#### `Union`
+#### `Union` (`|`)
 
 Union types must include the `type` keyword argument in `add_argument` in order to specify which type to use, as in the example below.
 
 ```python
-def to_number(string: str) -> Union[float, int]:
+def to_number(string: str) -> float | int:
     return float(string) if '.' in string else int(string)
 
 class MyTap(Tap):
-    number: Union[float, int]
+    number: float | int
 
     def configure(self):
         self.add_argument('--number', type=to_number)
 ```
 
-`Union[Type1, Type2, etc.]` can be replaced with `Type1 | Type2 | etc.`, but the `type` keyword argument must still be provided in `add_argument`.
+`Union[Type1, Type2, ...]` from `typing` is also supported, with the `type` keyword argument provided in `add_argument`.
 
 #### Complex Types
 
@@ -492,7 +495,7 @@ class StarsTap(BaseTap):
 
 
 class AwardsTap(BaseTap):
-    awards: List[str]
+    awards: list[str]
 ```
 
 ### Printing
@@ -503,12 +506,11 @@ Tap uses Python's [pretty printer](https://docs.python.org/3/library/pprint.html
 """main.py"""
 
 from tap import Tap
-from typing import List
 
 class MyTap(Tap):
     package: str
     is_cool: bool = True
-    awards: List[str] = ['amazing', 'wow', 'incredible', 'awesome']
+    awards: list[str] = ['amazing', 'wow', 'incredible', 'awesome']
 
 args = MyTap().parse_args()
 print(args)
@@ -924,7 +926,7 @@ def print_name(name: str) -> None:
 def print_age(age: int) -> None:
     """Print a person's age.
 
-    :param name: A person's age.
+    :param age: A person's age.
     """
     print(f'My age is {age}.')
 
