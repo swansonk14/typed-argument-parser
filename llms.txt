@@ -1,0 +1,96 @@
+# Typed Argument Parser (Tap)
+
+> Typed modernization of Python's stdlib `argparse` with static type checking, `tapify` for functions/classes/dataclasses/Pydantic models, and built-in reproducibility. Requires Python 3.11+ and has a single runtime dependency (`docstring-parser`).
+
+Install: `pip install typed-argument-parser` or `uv add typed-argument-parser`.
+Public exports: `from tap import Tap, tapify, to_tap_class, Positional, TapIgnore, ArgumentError, ArgumentTypeError, __version__`.
+
+### Quick Patterns
+
+```python
+from tap import Positional, Tap, TapIgnore
+
+class Args(Tap):
+    input_path: Positional[str]  # Required positional argument
+    epochs: int = 10  # Number of training epochs
+    tags: list[str] = []  # Optional tags
+    verbose: bool = False  # Flag (store_true)
+    cache: TapIgnore[dict[str, str]] = {}  # Typed attribute ignored by CLI
+
+    def configure(self) -> None:
+        self.add_argument("-e", "--epochs")
+
+    def process_args(self) -> None:
+        if self.epochs < 1:
+            raise ValueError("epochs must be >= 1")
+
+args = Args(underscores_to_dashes=False, explicit_bool=False).parse_args()
+```
+
+Run a function, class, dataclass, or Pydantic model directly from CLI args:
+
+```python
+from tap import tapify, to_tap_class
+
+def train(lr: float = 1e-3, epochs: int = 5) -> None:
+    """Train a model.
+
+    :param lr: Learning rate.
+    :param epochs: Number of epochs.
+    """
+
+tapify(train)  # parses sys.argv and calls train(...)
+
+# Or get a Tap subclass you can customize with configure() / process_args():
+class TrainTap(to_tap_class(train)):
+    def process_args(self) -> None:
+        if self.lr <= 0:
+            raise ValueError("lr must be positive")
+```
+
+### Public API
+
+- `Tap(*args, underscores_to_dashes=False, explicit_bool=False, config_files=None, **kwargs)`: `ArgumentParser` subclass.
+- Hooks: `configure()`, `process_args()`.
+- Configuration methods (call inside `configure()`):
+  - `add_argument(*name_or_flags, **kwargs)`
+  - `add_subparsers(**kwargs)`
+  - `add_subparser(flag, subparser_type, **kwargs)`
+- Parsing and serialization methods:
+  - `parse_args(args=None, known_only=False, legacy_config_parsing=False) -> Self` (unparsed args stored in `self.extra_args` when `known_only=True`)
+  - `as_dict() -> dict[str, Any]`
+  - `from_dict(args_dict, skip_unsettable=False) -> Self`
+  - `save(path, with_reproducibility=True, skip_unpicklable=False, repo_path=None) -> None`
+  - `load(path, check_reproducibility=False, skip_unsettable=False, repo_path=None) -> Self`
+  - `get_reproducibility_info(repo_path=None) -> dict[str, str]` (static method)
+- `tapify(class_or_function, known_only=False, command_line_args=None, explicit_bool=False, underscores_to_dashes=False, description=None, **func_kwargs)`
+- `to_tap_class(class_or_function) -> type[Tap]`
+- Type markers: `Positional[T]` (positional-only CLI arg), `TapIgnore[T]` (excluded from CLI parsing).
+
+### Supported Types & Gotchas
+
+- Built-in types: `str`, `int`, `float`, `bool`, `LiteralString`, `list[T]`, `set[T]`, `tuple[T1, T2]`, `tuple[T, ...]`, `Literal[...]`, `T | None` (and `Optional[T]`), `T | SENTINEL` (Python 3.15 PEP 661), PEP 695 `TypeAliasType`, and any type constructible from a single `str` (e.g., `pathlib.Path`).
+- Multi-type unions (e.g., `int | float`) require an explicit `type=` function via `self.add_argument("--arg", type=...)` inside `configure()`.
+- `Literal[...]` only accepts primitive values (`str`, `int`, `float`, `bool`). Do not put `None` or sentinels inside `Literal[...]`; use `Literal["a", "b"] | None` or `Literal["a", "b"] | UNSET` instead.
+- `bool` defaults to flag actions (`store_true` when required or `default=False`; `store_false` when `default=True`). Pass `explicit_bool=True` (or annotate `bool | None`) to accept `--flag true/false`.
+- `parse_args()` can only be called once per `Tap` instance. Call `parse_args()`, `from_dict()`, or `load()` before `as_dict()`.
+- `add_argument()` cannot be called after initialization; override `configure()`.
+- Never call `load()` on untrusted JSON files; complex objects (and Python 3.15 `frozendict`) are round-tripped via JSON hooks and `pickle`.
+- For plain Python classes (non-dataclass, non-Pydantic), `tapify` and `to_tap_class` inspect `__init__`, not class attributes.
+- Argument descriptions in `Tap` come from inline/multiline comments after class attributes; in `tapify`/`to_tap_class` they come from docstrings, dataclass `field(metadata={"description": ...})`, or Pydantic `Field(description=...)`.
+- Precedence for `tapify`: CLI arguments > explicit `**func_kwargs` > function/class defaults.
+- Precedence for `config_files`: CLI arguments > later config files > earlier config files > class defaults.
+
+## Documentation
+
+- [README](https://raw.githubusercontent.com/swansonk14/typed-argument-parser/main/README.md): Full user guide with examples for `Tap`, `tapify`, `to_tap_class`, reproducibility, and config files.
+- [PyPI package](https://pypi.org/project/typed-argument-parser/): Release metadata and installation instructions.
+- [GitHub Releases](https://github.com/swansonk14/typed-argument-parser/releases): Version history and changelogs.
+
+## Source & Examples
+
+- [tap.py](https://raw.githubusercontent.com/swansonk14/typed-argument-parser/main/src/tap/tap.py): Core `Tap` class implementation.
+- [tapify.py](https://raw.githubusercontent.com/swansonk14/typed-argument-parser/main/src/tap/tapify.py): `tapify` and `to_tap_class` implementation.
+- [utils.py](https://raw.githubusercontent.com/swansonk14/typed-argument-parser/main/src/tap/utils.py): Type helpers, `Positional`, `TapIgnore`, JSON encoding/decoding, and git reproducibility helpers.
+- [demo.py](https://raw.githubusercontent.com/swansonk14/typed-argument-parser/main/demos/demo.py): Basic `Tap` usage example.
+- [demo_data_model.py](https://raw.githubusercontent.com/swansonk14/typed-argument-parser/main/demos/demo_data_model.py): Customizing `to_tap_class` with `configure()` and `process_args()`.
