@@ -398,6 +398,7 @@ class Tap(ArgumentParser):
             self._subparsers.add_parser(flag, **kwargs)
 
     def add_subparsers(self, **kwargs) -> None:
+        """Configures the subparser collection (wrapper around ArgumentParser.add_subparsers)."""
         self._subparsers = super().add_subparsers(**kwargs)
 
     def _configure(self) -> None:
@@ -436,8 +437,8 @@ class Tap(ArgumentParser):
         If git is installed, reproducibility information also includes:
         - git_root: The root of the git repo where the command is run.
         - git_url: The url of the current hash of the git repo where the command is run.
-                   Ex. https://github.com/swansonk14/rationale-alignment/tree/<hash>.
-                   If it is a local repo, the url is None.
+                   Ex. https://github.com/swansonk14/typed-argument-parser/tree/<hash>.
+                   If there is no remote, the url is an empty string.
         - git_has_uncommitted_changes: Whether the current git repo has uncommitted changes.
 
         :param repo_path: Path to the git repo to examine for reproducibility info.
@@ -713,9 +714,9 @@ class Tap(ArgumentParser):
         :param path: Path to the JSON file where the arguments will be saved.
         :param with_reproducibility: If True, adds a "reproducibility" field with information (e.g. git hash)
                                      to the JSON file.
+        :param skip_unpicklable: If True, does not save attributes whose values cannot be pickled.
         :param repo_path: Path to the git repo to examine for reproducibility info.
                           If None, uses the git repo of the Python file that is run.
-        :param skip_unpicklable: If True, does not save attributes whose values cannot be pickled.
         """
         with open(path, "w") as f:
             args = self._log_all(repo_path=repo_path) if with_reproducibility else self.as_dict()
@@ -728,7 +729,9 @@ class Tap(ArgumentParser):
         skip_unsettable: bool = False,
         repo_path: PathLike | None = None,
     ) -> Self:
-        """Loads the arguments in JSON format. Note: Due to JSON, tuples are loaded as lists.
+        """Loads the arguments in JSON format.
+
+        Warning: Uses pickle to decode complex types; never call on untrusted files.
 
         :param path: Path to the JSON file where the arguments will be loaded from.
         :param check_reproducibility: When True, raises an error if the loaded reproducibility
