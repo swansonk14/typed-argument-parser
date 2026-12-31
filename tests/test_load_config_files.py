@@ -56,6 +56,22 @@ class LoadConfigFilesTests(TestCase):
         self.assertEqual(args.a, 2)
         self.assertEqual(args.b, "two")
 
+    def test_overwrite_fixed_length_tuple(self) -> None:
+        class TupleTap(Tap):
+            pair: tuple[str, int]
+
+        with TemporaryDirectory() as temp_dir:
+            fname = os.path.join(temp_dir, "config.txt")
+
+            with open(fname, "w") as f:
+                f.write("--pair first 1")
+
+            args = TupleTap(config_files=[fname]).parse_args(["--pair", "second", "2"])
+            self.assertEqual(args.pair, ("second", 2))
+
+            with self.assertRaises(SystemExit):
+                TupleTap(config_files=[fname]).parse_args(["--pair", "second", "invalid"])
+
     def test_single_config_known_only(self) -> None:
         class KnownOnlyTap(Tap):
             a: int

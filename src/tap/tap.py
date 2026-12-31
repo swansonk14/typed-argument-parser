@@ -235,13 +235,11 @@ class Tap(ArgumentParser):
 
                 # Handle Tuple type (with type args) by extracting types of Tuple elements and enforcing them
                 elif get_origin(var_type) in (Tuple, tuple) and len(get_args(var_type)) > 0:
-                    loop = False
                     types = list(get_args(var_type))
 
                     # Handle Tuple[type, ...]
                     if len(types) == 2 and types[1] == Ellipsis:
                         types = types[0:1]
-                        loop = True
                         kwargs["nargs"] = "*"
                     else:
                         kwargs["nargs"] = len(types)
@@ -256,7 +254,8 @@ class Tap(ArgumentParser):
                             tp = get_literals(tp, variable)[0]
                         resolved_types.append(tp)
 
-                    var_type = TupleTypeEnforcer(types=resolved_types, loop=loop)
+                    # argparse enforces nargs per occurrence but reuses the converter when an option is repeated.
+                    var_type = TupleTypeEnforcer(types=resolved_types, loop=True)
 
                 if get_origin(var_type) in BOXED_TYPES:
                     # If List or Set or Tuple type, set nargs
