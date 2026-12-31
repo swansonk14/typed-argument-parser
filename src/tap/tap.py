@@ -12,6 +12,7 @@ from types import MethodType, UnionType
 from typing import (
     Any,
     List,
+    LiteralString,
     Optional,
     Self,
     Set,
@@ -41,6 +42,7 @@ from tap.utils import (
     is_option_arg,
     is_positional_arg,
     type_to_str,
+    unwrap_type,
 )
 
 # Constants
@@ -183,7 +185,7 @@ class Tap(ArgumentParser):
         # Set other kwargs where not provided
         if variable in self._annotations:
             # Get type annotation
-            var_type = self._annotations[variable]
+            var_type = unwrap_type(self._annotations[variable])
 
             # If type is not explicitly provided, set it if it's one of our supported default types
             if "type" not in kwargs:
@@ -213,7 +215,7 @@ class Tap(ArgumentParser):
                         )
 
                     if len(non_sentinel_args) == 1:
-                        var_type = non_sentinel_args[0]
+                        var_type = unwrap_type(non_sentinel_args[0])
                         explicit_bool = True
 
                 # First check whether it is a literal type or a boxed literal type
@@ -224,9 +226,9 @@ class Tap(ArgumentParser):
                 elif (
                     get_origin(var_type) in (List, list, Set, set)
                     and len(get_args(var_type)) > 0
-                    and is_literal_type(get_args(var_type)[0])
+                    and is_literal_type(unwrap_type(get_args(var_type)[0]))
                 ):
-                    var_type, choices = get_literals(get_args(var_type)[0], variable)
+                    var_type, choices = get_literals(unwrap_type(get_args(var_type)[0]), variable)
                     kwargs.setdefault("choices", choices)
                     if kwargs.get("action") not in {"append", "append_const"}:
                         kwargs["nargs"] = kwargs.get("nargs", "*")
@@ -244,10 +246,17 @@ class Tap(ArgumentParser):
                     else:
                         kwargs["nargs"] = len(types)
 
-                    # Handle Literal types
-                    types = [get_literals(tp, variable)[0] if is_literal_type(tp) else tp for tp in types]
+                    # Unwrap aliases/Annotated, normalize LiteralString, and handle Literal types
+                    resolved_types = []
+                    for tp in types:
+                        tp = unwrap_type(tp)
+                        if tp is LiteralString:
+                            tp = str
+                        elif is_literal_type(tp):
+                            tp = get_literals(tp, variable)[0]
+                        resolved_types.append(tp)
 
-                    var_type = TupleTypeEnforcer(types=types, loop=loop)
+                    var_type = TupleTypeEnforcer(types=resolved_types, loop=loop)
 
                 if get_origin(var_type) in BOXED_TYPES:
                     # If List or Set or Tuple type, set nargs
@@ -264,11 +273,17 @@ class Tap(ArgumentParser):
                     if len(arg_types) == 0:
                         var_type = str
                     else:
-                        var_type = arg_types[0]
+                        var_type = unwrap_type(arg_types[0])
+
+                    if var_type is LiteralString:
+                        var_type = str
 
                     # Handle the cases of List[bool], Set[bool], Tuple[bool]
                     if var_type == bool:
                         var_type = boolean_type
+
+                if var_type is LiteralString:
+                    var_type = str
 
                 # If bool then set action, otherwise set type
                 if var_type == bool:
@@ -500,16 +515,15 @@ class Tap(ArgumentParser):
             # Conversion from list to set or tuple
             if variable in self._annotations:
                 if type(value) == list:
-                    var_type = get_origin(self._annotations[variable])
+                    unwrapped = unwrap_type(self._annotations[variable])
+                    var_type = get_origin(unwrapped)
 
                     # Unpack nested boxed types such as Optional[set[int]] or tuple[int, str] | UNSET
                     # (where UNSET is a PEP 661 sentinel)
                     if var_type in UNION_TYPES:
-                        non_sentinel_args = [
-                            arg for arg in get_args(self._annotations[variable]) if not is_none_or_sentinel(arg)
-                        ]
+                        non_sentinel_args = [arg for arg in get_args(unwrapped) if not is_none_or_sentinel(arg)]
                         if len(non_sentinel_args) == 1:
-                            var_type = get_origin(non_sentinel_args[0])
+                            var_type = get_origin(unwrap_type(non_sentinel_args[0]))
 
                     if var_type in (Set, set):
                         value = set(value)
