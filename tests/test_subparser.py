@@ -113,17 +113,9 @@ class TestSubparser(TestCase):
         if sys.version_info >= (3, 14):
             with self.assertRaises(ValueError, msg="conflicting subparser: a"):
                 Args().parse_args([])
-        elif sys.version_info >= (3, 11):
+        else:
             with self.assertRaises(ArgumentError, msg="argument {a}: conflicting subparser: a"):
                 Args().parse_args([])
-        else:
-            args = Args().parse_args("a --bar 2".split())
-            self.assertFalse(args.foo)
-            self.assertEqual(args.bar, 2)
-            self.assertFalse(hasattr(args, "baz"))
-
-            with self.assertRaises(SystemExit):
-                Args().parse_args("a --baz 2".split())
 
     def test_add_subparsers_twice(self):
         class SubparserA(Tap):

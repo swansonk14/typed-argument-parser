@@ -39,7 +39,7 @@ Running `python square.py --num 2` will print `The square of your number is 4.0.
 
 ## Installation
 
-Tap requires Python 3.10+
+Tap requires Python 3.11+
 
 To install Tap from PyPI run:
 
@@ -365,7 +365,7 @@ class MyTap(Tap):
         self.add_argument('--number', type=to_number)
 ```
 
-In Python 3.10+, `Union[Type1, Type2, etc.]` can be replaced with `Type1 | Type2 | etc.`, but the `type` keyword argument must still be provided in `add_argument`.
+`Union[Type1, Type2, etc.]` can be replaced with `Type1 | Type2 | etc.`, but the `type` keyword argument must still be provided in `add_argument`.
 
 #### Complex Types
 
