@@ -101,6 +101,16 @@ class GitTests(TestCase):
         url = f"{true_url}/tree/"
         self.assertEqual(self.git_info.get_git_url(commit_hash=True)[: len(url)], url)
 
+    def test_get_git_url_https_no_dot_git_suffix(self) -> None:
+        true_url = "https://github.tap.com/test_account/test_repo"
+        subprocess.run(["git", "remote", "set-url", "origin", true_url])
+        self.assertEqual(self.git_info.get_git_url(commit_hash=False), true_url)
+
+    def test_get_git_url_ssh_no_dot_git_suffix(self) -> None:
+        true_url = "https://github.tap.com/test_account/test_repo"
+        subprocess.run(["git", "remote", "set-url", "origin", "git@github.tap.com:test_account/test_repo"])
+        self.assertEqual(self.git_info.get_git_url(commit_hash=False), true_url)
+
     def test_get_git_url_ssh_enterprise(self) -> None:
         true_url = "https://github.tap.com/test_account/test_repo"
         subprocess.run(["git", "remote", "set-url", "origin", "git@github.tap.com:test_account/test_repo.git"])
