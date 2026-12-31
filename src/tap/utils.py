@@ -10,25 +10,17 @@ import typing
 import warnings
 from argparse import ArgumentParser, ArgumentTypeError
 from base64 import b64decode, b64encode
+from collections.abc import Callable, Generator, Iterable, Iterator
 from io import StringIO
 from json import JSONEncoder
-from types import GenericAlias
 from typing import (
     Annotated,
     Any,
-    Callable,
-    Generator,
-    Iterable,
-    Iterator,
     Literal,
-    Optional,
     TypeAlias,
     TypeVar,
-    _GenericAlias,
-    _SpecialGenericAlias,
 )
 
-TYPING_GENERIC_ALIAS = (_GenericAlias, _SpecialGenericAlias, GenericAlias)
 NO_CHANGES_STATUS = """nothing to commit, working tree clean"""
 PRIMITIVES = (str, int, float, bool)
 PathLike = str | os.PathLike
@@ -479,7 +471,7 @@ def define_python_object_encoder(skip_unpicklable: bool = False) -> "PythonObjec
 
         def iterencode(self, o: Any, _one_shot: bool = False) -> Iterator[str]:
             o = _nested_replace_type(o, tuple, MockTuple)
-            return super(PythonObjectEncoder, self).iterencode(o, _one_shot)
+            return super().iterencode(o, _one_shot)
 
         def default(self, obj: Any) -> Any:
             if isinstance(obj, set):
@@ -540,7 +532,7 @@ def as_python_object(dct: Any) -> Any:
 
 
 def enforce_reproducibility(
-    saved_reproducibility_data: Optional[dict[str, str]], current_reproducibility_data: dict[str, str], path: PathLike
+    saved_reproducibility_data: dict[str, str] | None, current_reproducibility_data: dict[str, str], path: PathLike
 ) -> None:
     """Checks if reproducibility has failed and raises the appropriate error.
 
@@ -581,13 +573,7 @@ def get_origin(tp: Any) -> Any:
 
 
 def is_literal_type(tp: Any) -> bool:
-    if tp is Literal:
-        return True
-
-    if isinstance(tp, TYPING_GENERIC_ALIAS) and tp.__origin__ is Literal:
-        return True
-
-    return False
+    return tp is Literal or typing.get_origin(tp) is Literal
 
 
 _T = TypeVar("_T")
@@ -632,7 +618,7 @@ Usage:
         e: TapIgnore[int] = 5
 """
 
-Positional = Annotated[_T, _TapPositionalMarker]
+Positional: TypeAlias = Annotated[_T, _TapPositionalMarker]
 """
 Type annotation to indicate that an argument is positional-only.
 
