@@ -1,3 +1,4 @@
+import builtins
 import importlib.util
 import json
 import os
@@ -12,6 +13,9 @@ from typing import Any, Iterable, List, Literal, Optional, Set, Tuple, Union
 from unittest import TestCase
 
 from tap import Positional, Tap, TapIgnore
+
+if sys.version_info >= (3, 15):
+    UNSET = builtins.sentinel("UNSET")
 
 
 # Suppress prints from SystemExit
@@ -988,6 +992,110 @@ class UnionTypeTests(TestCase):
 
         with self.assertRaises(ArgumentTypeError):
             UnionMissingTypeFunctionTap()
+
+    def test_none_first_union_types(self):
+        class NoneFirstTap(Tap):
+            num: None | int = None
+            tags: None | set[str] = None
+            pair: None | tuple[int, str] = None
+
+        args = NoneFirstTap().parse_args(["--num", "42", "--tags", "a", "b", "a", "--pair", "7", "ok"])
+        self.assertEqual(args.num, 42)
+        self.assertEqual(args.tags, {"a", "b"})
+        self.assertEqual(args.pair, (7, "ok"))
+
+        defaults = NoneFirstTap().parse_args([])
+        self.assertIsNone(defaults.num)
+        self.assertIsNone(defaults.tags)
+        self.assertIsNone(defaults.pair)
+
+
+@unittest.skipIf(sys.version_info < (3, 15), "Requires Python 3.15+ PEP 661 sentinel")
+class SentinelTests(TestCase):
+    def test_sentinel_unions_in_tap(self):
+        class SentinelTap(Tap):
+            num: int | UNSET = UNSET
+            rev: UNSET | int = UNSET
+            opt_num: int | None | UNSET = UNSET
+            flag: bool | UNSET = UNSET
+            items: list[int] | UNSET = UNSET
+            tags: set[str] | UNSET = UNSET
+            pair: tuple[int, str] | UNSET = UNSET
+            var_tuple: tuple[int, ...] | UNSET = UNSET
+            mode: Literal["a", "b"] | UNSET = UNSET
+
+        defaults = SentinelTap().parse_args([])
+        self.assertIs(defaults.num, UNSET)
+        self.assertIs(defaults.rev, UNSET)
+        self.assertIs(defaults.opt_num, UNSET)
+        self.assertIs(defaults.flag, UNSET)
+        self.assertIs(defaults.items, UNSET)
+        self.assertIs(defaults.tags, UNSET)
+        self.assertIs(defaults.pair, UNSET)
+        self.assertIs(defaults.var_tuple, UNSET)
+        self.assertIs(defaults.mode, UNSET)
+        self.assertIs(deepcopy(defaults).num, UNSET)
+
+        args = SentinelTap().parse_args(
+            [
+                "--num",
+                "10",
+                "--rev",
+                "20",
+                "--opt_num",
+                "30",
+                "--flag",
+                "True",
+                "--items",
+                "1",
+                "2",
+                "--tags",
+                "x",
+                "y",
+                "x",
+                "--pair",
+                "3",
+                "hi",
+                "--var_tuple",
+                "4",
+                "5",
+                "--mode",
+                "b",
+            ]
+        )
+        self.assertEqual(args.num, 10)
+        self.assertEqual(args.rev, 20)
+        self.assertEqual(args.opt_num, 30)
+        self.assertIs(args.flag, True)
+        self.assertEqual(args.items, [1, 2])
+        self.assertEqual(args.tags, {"x", "y"})
+        self.assertEqual(args.pair, (3, "hi"))
+        self.assertEqual(args.var_tuple, (4, 5))
+        self.assertEqual(args.mode, "b")
+
+    def test_sentinel_invalid_unions_raise(self):
+        class MultiTypeSentinelTap(Tap):
+            val: int | float | UNSET = UNSET
+
+        with self.assertRaises(ArgumentTypeError):
+            MultiTypeSentinelTap()
+
+        class OnlySentinelNoneTap(Tap):
+            val: UNSET | None = None
+
+        with self.assertRaises(ArgumentTypeError):
+            OnlySentinelNoneTap()
+
+    def test_sentinel_save_and_load_preserves_identity(self):
+        class SaveSentinelTap(Tap):
+            x: int | UNSET = UNSET
+
+        args = SaveSentinelTap().parse_args([])
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "args.json"
+            args.save(path, with_reproducibility=False)
+            loaded = SaveSentinelTap().load(path)
+        self.assertIs(loaded.x, UNSET)
 
 
 class AddArgumentTests(TestCase):

@@ -1,4 +1,5 @@
 import ast
+import builtins
 import inspect
 import os
 import pickle
@@ -24,6 +25,8 @@ from typing import (
 NO_CHANGES_STATUS = """nothing to commit, working tree clean"""
 PRIMITIVES = (str, int, float, bool)
 PathLike = str | os.PathLike
+# TODO: Remove once Python < 3.15 is no longer supported and use builtins.sentinel directly
+_SENTINEL_TYPE = getattr(builtins, "sentinel", None)
 
 
 def check_output(command: list[str], suppress_stderr: bool = True, **kwargs) -> str:
@@ -570,6 +573,11 @@ def get_origin(tp: Any) -> Any:
     if (origin := typing.get_origin(tp)) is None:
         origin = tp
     return origin
+
+
+def is_none_or_sentinel(tp: Any) -> bool:
+    """Returns whether ``tp`` is ``None``/``NoneType`` or a Python 3.15+ PEP 661 ``sentinel`` object."""
+    return tp is type(None) or tp is None or (_SENTINEL_TYPE is not None and isinstance(tp, _SENTINEL_TYPE))
 
 
 def is_literal_type(tp: Any) -> bool:

@@ -37,6 +37,7 @@ from tap.utils import (
     get_literals,
     get_origin,
     is_literal_type,
+    is_none_or_sentinel,
     is_option_arg,
     is_positional_arg,
     type_to_str,
@@ -194,9 +195,11 @@ class Tap(ArgumentParser):
                     if len(var_args) == 0:
                         var_args = (str, type(None))
 
-                    # Raise error if type function is not explicitly provided for Union types (not including Optionals)
+                    non_sentinel_args = [arg for arg in var_args if not is_none_or_sentinel(arg)]
 
-                    if get_origin(var_type) in UNION_TYPES and not (len(var_args) == 2 and var_args[1] == type(None)):
+                    # Raise error if type function is not explicitly provided for Union types
+                    # (not including Optionals or single-type sentinel unions)
+                    if get_origin(var_type) in UNION_TYPES and len(non_sentinel_args) != 1:
                         raise ArgumentTypeError(
                             "For Union types, you must include an explicit type function in the configure method. "
                             "For example,\n\n"
@@ -209,8 +212,8 @@ class Tap(ArgumentParser):
                             "        self.add_argument('--arg', type=to_number)"
                         )
 
-                    if len(var_args) > 0:
-                        var_type = var_args[0]
+                    if len(non_sentinel_args) == 1:
+                        var_type = non_sentinel_args[0]
                         explicit_bool = True
 
                 # First check whether it is a literal type or a boxed literal type
@@ -499,9 +502,14 @@ class Tap(ArgumentParser):
                 if type(value) == list:
                     var_type = get_origin(self._annotations[variable])
 
-                    # Unpack nested boxed types such as Optional[List[int]]
+                    # Unpack nested boxed types such as Optional[set[int]] or tuple[int, str] | UNSET
+                    # (where UNSET is a PEP 661 sentinel)
                     if var_type in UNION_TYPES:
-                        var_type = get_origin(get_args(self._annotations[variable])[0])
+                        non_sentinel_args = [
+                            arg for arg in get_args(self._annotations[variable]) if not is_none_or_sentinel(arg)
+                        ]
+                        if len(non_sentinel_args) == 1:
+                            var_type = get_origin(non_sentinel_args[0])
 
                     if var_type in (Set, set):
                         value = set(value)

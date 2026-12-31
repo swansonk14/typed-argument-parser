@@ -332,7 +332,7 @@ Note that if the `Tap` instance is created with `explicit_bool=True`, then boole
 
 #### `Optional`
 
-These arguments are parsed in exactly the same way as `str`, `int`, `float`, and `bool`. Note bools can be specified using the same rules as above and that `Optional` is equivalent to `Optional[str]`.
+These arguments are parsed in exactly the same way as `str`, `int`, `float`, and `bool`. Note bools can be specified using the same rules as above and that `Optional` is equivalent to `Optional[str]`. In Python 3.15+, PEP 661 `sentinel` objects can also be used in single-type unions the same way as `None` (e.g., `UNSET = sentinel("UNSET")` with `int | UNSET = UNSET` or `list[int] | UNSET = UNSET`).
 
 #### `List`
 
