@@ -13,7 +13,7 @@ maintainers = [
     { name = "Jesse Michel", email = "jessem.michel@gmail.com" },
     { name = "Kyle Swanson", email = "swansonk.14@gmail.com" },
 ]
-description = "Typed Argument Parser"
+description = "Typed Argument Parser (Tap): a typed modernization of Python's argparse that can also convert functions, classes, dataclasses, and Pydantic models into CLIs"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE.txt"]
@@ -29,7 +29,7 @@ classifiers = [
     "Operating System :: OS Independent",
     "Typing :: Typed",
 ]
-keywords = ["typing", "argument parser", "python"]
+keywords = ["typing", "type-hints", "argparse", "argument-parser", "cli", "command-line", "dataclasses", "pydantic", "python", "tap"]
 
 [dependency-groups]
 dev-no-pydantic = ["pytest", "pytest-cov", "ruff"]
@@ -63,5 +63,7 @@ ignore = ["E501", "E721", "E731"]
 select = ["E", "F", "I", "W"]
 
 [project.urls]
-Homepage = "https://github.com/swansonk14/typed-argument-parser"
-Issues   = "https://github.com/swansonk14/typed-argument-parser/issues"
+Homepage   = "https://github.com/swansonk14/typed-argument-parser"
+Repository = "https://github.com/swansonk14/typed-argument-parser"
+Issues     = "https://github.com/swansonk14/typed-argument-parser/issues"
+Changelog  = "https://github.com/swansonk14/typed-argument-parser/releases"
