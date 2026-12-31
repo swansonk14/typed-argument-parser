@@ -2004,6 +2004,31 @@ class TestStoringTap(TestCase):
         output = {"a": "hello", "prop1": 1, "prop2": "bye"}
         self.assertEqual(output, new_args.as_dict())
 
+    @unittest.skipIf(sys.version_info < (3, 15), "Requires Python 3.15+ PEP 814 frozendict")
+    def test_save_load_frozendict(self):
+        fdict = builtins.frozendict
+
+        class FrozenDictTap(Tap):
+            mapping: fdict[str, int] = fdict({"a": 1})
+            ignored: TapIgnore[fdict[str, int]] = fdict({"b": 2})
+
+            def configure(self) -> None:
+                self.add_argument("--mapping", type=lambda s: fdict(json.loads(s)))
+
+        args = FrozenDictTap().parse_args(["--mapping", '{"x": 10}'])
+        self.assertIsInstance(args.mapping, fdict)
+        self.assertEqual(args.mapping, fdict({"x": 10}))
+        self.assertIsInstance(args.ignored, fdict)
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "args.json"
+            args.save(path, with_reproducibility=False)
+            loaded = FrozenDictTap().load(path)
+        self.assertIsInstance(loaded.mapping, fdict)
+        self.assertEqual(loaded.mapping, fdict({"x": 10}))
+        self.assertIsInstance(loaded.ignored, fdict)
+        self.assertEqual(loaded.ignored, fdict({"b": 2}))
+
 
 class TestDeepCopy(TestCase):
     def test_deep_copy(self):
