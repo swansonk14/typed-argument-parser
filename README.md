@@ -884,6 +884,29 @@ options:
 
 Note that for classes, if there is a docstring in the `__init__` method, then `tapify` sets the help string description to that docstring. Otherwise, it uses the docstring from the top of the class.
 
+For a `typing.NamedTuple`, `tapify` reads the class docstring. Both `tapify` and `to_tap_class` use its
+`:param` entries for field help. If a field has no entry, Tap looks for a comment on the field or a string
+immediately below it, just as it does for a `Tap` subclass. These fallbacks require the class source to be available.
+
+```python
+from typing import NamedTuple
+
+from tap import tapify
+
+class Options(NamedTuple):
+    """Process a file.
+
+    :param source: Path to the input file.
+    """
+    source: str
+    rounds: int = 2
+    """Number of passes."""
+
+options = tapify(Options)
+```
+
+`tapify(Options)` returns an `Options` instance. Run the script with `--help` to see both descriptions.
+
 ### Command line vs explicit arguments
 
 `tapify` can simultaneously use both arguments passed from the command line and arguments passed in explicitly in the `tapify` call. Arguments provided in the `tapify` call override function defaults, and arguments provided via the command line override both arguments provided in the `tapify` call and function defaults. We show an example below.
@@ -948,7 +971,8 @@ special argument behavior. For example, you can override [`configure`](#configur
 [`process_args`](#argument-processing).
 
 If the object can be `tapify`d, then it can be `to_tap_class`d, and vice-versa. `to_tap_class` provides full control
-over argument parsing. Just as in `tapify`, the data extracted from standard Python classes (not `pydantic` models or `dataclass`es) only comes from the `__init__`, not from class variables.
+over argument parsing. For ordinary classes, `to_tap_class` and `tapify` infer arguments from the constructor signature.
+Named tuples, dataclasses, and Pydantic models can also supply field descriptions.
 
 ### `to_tap_class` examples
 

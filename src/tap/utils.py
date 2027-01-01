@@ -343,20 +343,8 @@ def get_class_variables(cls: type) -> dict[str, dict[str, str]]:
             ):
                 sep = " " if variable_to_comment[class_variable]["comment"] else ""
 
-                # Identify the quote character (single or double)
-                quote_char = token["token"][:1]
-
-                # Identify the number of quote characters at the start of the string
-                num_quote_chars = len(token["token"]) - len(token["token"].lstrip(quote_char))
-
-                # Remove the number of quote characters at the start of the string and the end of the string
-                token["token"] = token["token"][num_quote_chars:-num_quote_chars]
-
-                # Remove the unicode escape sequences (e.g. "\"")
-                token["token"] = bytes(token["token"], encoding="ascii").decode("unicode-escape")
-
-                # Add the token to the comment, stripping whitespace
-                variable_to_comment[class_variable]["comment"] += sep + token["token"].strip()
+                # Decode just this string token, keeping escapes and non-ASCII text intact.
+                variable_to_comment[class_variable]["comment"] += sep + ast.literal_eval(token["token"]).strip()
 
             # Match class variable
             class_variable = None
