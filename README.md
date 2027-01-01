@@ -94,6 +94,7 @@ uv run pytest
     - [Tap help](#tap-help)
     - [Configuring arguments](#configuring-arguments)
       - [Adding special argument behavior](#adding-special-argument-behavior)
+      - [Mutually exclusive flags](#mutually-exclusive-flags)
       - [Adding subparsers](#adding-subparsers)
     - [Types](#types)
       - [`str`, `int`, and `float`](#str-int-and-float)
@@ -257,7 +258,7 @@ optional arguments:
 To specify behavior beyond what can be specified using arguments as class variables, override the `configure` method.
 `configure` provides access to advanced argument parsing features such as `add_argument` and `add_subparser`.
 Since Tap is a wrapper around argparse, Tap provides all of the same functionality.
-We detail these two functions below.
+The examples below show how to use these methods with argparse groups and subcommands.
 
 #### Adding special argument behavior
 
@@ -277,6 +278,29 @@ class MyTap(Tap):
         self.add_argument('-arg', '--argument_with_really_long_name')
 ```
 
+#### Mutually exclusive flags
+
+To accept either `--quiet` or `--verbose`, register both flags on an argparse group in `configure`.
+Use [`TapIgnore`](#ignore-attribute) to type the attributes without having Tap add the flags a second time.
+
+```python
+from tap import Tap, TapIgnore
+
+class Output(Tap):
+    quiet: TapIgnore[bool]
+    verbose: TapIgnore[bool]
+
+    def configure(self) -> None:
+        group = self.add_mutually_exclusive_group()
+        group.add_argument('--quiet', action='store_true')
+        group.add_argument('--verbose', action='store_true')
+
+args = Output().parse_args(['--quiet'])
+assert args.quiet and not args.verbose
+```
+
+Passing both flags is an error. To require exactly one, use `self.add_mutually_exclusive_group(required=True)`.
+
 #### Adding subparsers
 To add a subparser, override the `configure` method and call `self.add_subparser`. Optionally, to specify keyword arguments (e.g., `help`) to the subparser collection, call `self.add_subparsers`. For example,
 
@@ -295,6 +319,39 @@ class Args(Tap):
         self.add_subparser('a', SubparserA, help='a help')
         self.add_subparser('b', SubparserB, help='b help')
 ```
+
+To select a handler, call `set_defaults` in each subparser's `configure` method.
+Use `dest` to keep the subcommand name as well. Both values are set by argparse, so mark them with
+[`TapIgnore`](#ignore-attribute) on the parent to avoid creating separate `--command` and `--run` options.
+
+```python
+from collections.abc import Callable
+
+from tap import Tap, TapIgnore
+
+class Start(Tap):
+    def configure(self) -> None:
+        self.set_defaults(run=lambda: 'starting')
+
+class Stop(Tap):
+    def configure(self) -> None:
+        self.set_defaults(run=lambda: 'stopping')
+
+class Command(Tap):
+    command: TapIgnore[str]
+    run: TapIgnore[Callable[[], str]]
+
+    def configure(self) -> None:
+        self.add_subparsers(required=True, dest='command')
+        self.add_subparser('start', Start)
+        self.add_subparser('stop', Stop)
+
+args = Command().parse_args(['start'])
+assert args.command == 'start'
+assert args.run() == 'starting'
+```
+
+Here `required=True` ensures a subcommand supplies the handler before you call `args.run()`.
 
 ### Types
 
