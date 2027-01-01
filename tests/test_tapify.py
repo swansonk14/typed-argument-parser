@@ -85,6 +85,21 @@ class TapifyTests(TestCase):
         for class_or_function in [pie, Pie, PieDataclass] + pydantic_data_models:
             self.assertEqual(tapify(class_or_function, command_line_args=[]), 3.14)
 
+    def test_tapify_default_factory(self):
+        @dataclass
+        class Options:
+            tags: list[str] = field(default_factory=list)
+
+        first = tapify(Options, command_line_args=[])
+        self.assertEqual(first.tags, [])
+        self.assertIsNot(first.tags, tapify(Options, command_line_args=[]).tags)
+        self.assertEqual(tapify(Options, command_line_args=[], tags=["kw"]).tags, ["kw"])
+        self.assertEqual(tapify(Options, command_line_args=["--tags", "cli"], tags=["kw"]).tags, ["cli"])
+
+        with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):
+            tapify(Options, command_line_args=["--help"])
+        self.assertIn("default=[]", output.getvalue())
+
     def test_tapify_dataclass_init_false(self):
         @dataclass
         class Rectangle:
