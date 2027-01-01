@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, List, Literal, LiteralString, Optional, Tuple
+from typing import Any, List, Literal, LiteralString, NamedTuple, Optional, Tuple
 from unittest import TestCase
 
 from tap import Positional, tapify, to_tap_class
@@ -1363,6 +1363,41 @@ class TapifyTests(TestCase):
             self.assertIn("--a A       (int, required) The first number.", stdout)
             self.assertIn("--b B       (int, required) The second number.", stdout)
             self.assertIn("--c C       (int, required) The third number.", stdout)
+
+    def test_named_tuple_help(self):
+        class Options(NamedTuple):
+            """Choose the input.
+
+            :param rounds: Number of passes.
+            """
+
+            source: str
+            """Input path (路径)."""
+            rounds: int = 2  # Lower priority than the docstring.
+            quiet: bool = False  # Suppress progress.
+
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit) as exit_info:
+            tapify(Options, command_line_args=["--help"])
+        self.assertEqual(exit_info.exception.code, 0)
+        self.assertIn("Choose the input.", stdout.getvalue())
+        for help_text in (stdout.getvalue(), to_tap_class(Options)().format_help()):
+            self.assertIn("Input path (路径).", help_text)
+            self.assertIn("Number of passes.", help_text)
+            self.assertIn("Suppress progress.", help_text)
+            self.assertNotIn("Lower priority", help_text)
+
+        self.assertEqual(tapify(Options, command_line_args=["--source", "a"]), Options("a"))
+        self.assertEqual(tapify(Options, command_line_args=["--source", "b", "--rounds", "4"]), Options("b", 4))
+
+    def test_named_tuple_without_source(self):
+        Point = NamedTuple("Point", [("x", int), ("y", int)])
+        Point.__doc__ = """A position.
+
+        :param x: Horizontal coordinate.
+        """
+        self.assertIn("Horizontal coordinate.", to_tap_class(Point)().format_help())
+        self.assertEqual(tapify(Point, command_line_args=["--x", "1", "--y", "2"]), Point(1, 2))
 
     def test_tapify_with_positional_annotation(self):
         def greet(name: Positional[str]):

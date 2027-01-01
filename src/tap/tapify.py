@@ -13,7 +13,7 @@ from typing import Annotated, Any, TypeVar, get_type_hints
 
 from docstring_parser import Docstring, parse
 
-from tap.utils import _is_marked_tap_ignore, _TapIgnoreMarker
+from tap.utils import _is_marked_tap_ignore, _TapIgnoreMarker, get_class_variables
 
 try:
     import pydantic
@@ -280,13 +280,26 @@ def _is_data_model(obj: type[Any] | Any) -> bool:
     return dataclasses.is_dataclass(obj) or _is_pydantic_base_model(obj)
 
 
-def _docstring(class_or_function) -> Docstring:
+def _argument_docs(class_or_function) -> tuple[Docstring, dict[str, str]]:
     is_function = not inspect.isclass(class_or_function)
-    if is_function or _is_pydantic_base_model(class_or_function):
+    is_named_tuple = not is_function and issubclass(class_or_function, tuple) and hasattr(class_or_function, "_fields")
+    # Named tuples inherit object.__init__, whose docstring would hide the class description.
+    if is_function or is_named_tuple or _is_pydantic_base_model(class_or_function):
         doc = class_or_function.__doc__
     else:
         doc = class_or_function.__init__.__doc__ or class_or_function.__doc__
-    return parse(doc)
+
+    docstring = parse(doc)
+    descriptions = {param.arg_name: param.description for param in docstring.params}
+    if is_named_tuple:
+        try:
+            fields = get_class_variables(class_or_function)
+        except (OSError, TypeError, ValueError):
+            # Source may be unavailable, or a one-line declaration may have no field lines.
+            fields = {}
+        for name, field in fields.items():
+            descriptions.setdefault(name, field["comment"])
+    return docstring, descriptions
 
 
 def _tap_data(class_or_function: _ClassOrFunction, param_to_description: dict[str, str], func_kwargs) -> _TapData:
@@ -354,8 +367,7 @@ def to_tap_class(class_or_function: _ClassOrFunction) -> type[Tap]:
 
     :param class_or_function: The class or function to run with the provided arguments.
     """
-    docstring = _docstring(class_or_function)
-    param_to_description = {param.arg_name: param.description for param in docstring.params}
+    _, param_to_description = _argument_docs(class_or_function)
     # TODO: add func_kwargs
     tap_data = _tap_data(class_or_function, param_to_description, func_kwargs={})
     return _tap_class(tap_data.args_data)
@@ -388,8 +400,7 @@ def tapify(
                         command line arguments.
     """
     # We don't directly call to_tap_class b/c we need tap_data, not just tap_class
-    docstring = _docstring(class_or_function)
-    param_to_description = {param.arg_name: param.description for param in docstring.params}
+    docstring, param_to_description = _argument_docs(class_or_function)
     tap_data = _tap_data(class_or_function, param_to_description, func_kwargs)
     tap_class = _tap_class(tap_data.args_data)
     # Create a Tap object
