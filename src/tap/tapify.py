@@ -136,7 +136,7 @@ def _tap_data_from_data_model(
             name,
             annotation,
             is_required(field),
-            field.default,
+            field.default_factory() if field.default_factory is not dataclasses.MISSING else field.default,
             description,
             ignored=_is_marked_tap_ignore(annotation),
         )
