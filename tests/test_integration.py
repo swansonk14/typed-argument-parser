@@ -1575,6 +1575,15 @@ class ParseExplicitBoolArgsTests(TestCase):
 
         self.test_bool_cases(ExplicitBoolTrueTap)
 
+    def test_explicit_bool_empty_string(self):
+        # An empty value (e.g. from an empty config-file or env entry) is a
+        # prefix of both "True" and "False" and must not parse as True.
+        class ExplicitBoolEmptyTap(Tap):
+            is_gpu: bool = False
+
+        with self.assertRaises(SystemExit):
+            ExplicitBoolEmptyTap(explicit_bool=True).parse_args(["--is_gpu", ""])
+
 
 class SetTests(TestCase):
     def test_set_non_set_default(self):
